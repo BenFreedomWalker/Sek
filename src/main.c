@@ -237,7 +237,13 @@ static Value resolve_fstring(Token *t) {
         memcpy(saved, tokens, token_count * sizeof(Token));
         tokenize(expression);
         pos = 0;
-        Value v = parse_expression();
+        Value v;
+        if (peek()->type == T_NUMBER && tokens[1].type == T_EOF) {
+            Variable *numeric_name = find_var(peek()->text);
+            v = numeric_name ? numeric_name->value : parse_expression();
+        } else {
+            v = parse_expression();
+        }
         if (peek()->type != T_EOF) fail(t->line, "invalid f-string expression");
         char rendered[MAX_VALUE];
         value_to_text(v, rendered, sizeof(rendered));
@@ -274,7 +280,10 @@ static void execute(void) {
         if (strcmp(command->text, "print") == 0) {
             Value value;
             if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
-            else value = parse_expression();
+            else if (peek()->type == T_NUMBER && tokens[pos + 1].type == T_NEWLINE) {
+                Variable *numeric_name = find_var(peek()->text);
+                value = numeric_name ? numeric_name->value : parse_expression();
+            } else value = parse_expression();
             char output[MAX_VALUE];
             value_to_text(value, output, sizeof(output));
             puts(output);
