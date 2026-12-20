@@ -52,9 +52,16 @@ Hello, Sektor!
 done
 120
 9
-77'
+77
+[10, 20, 30]
+10
+30
+40
+[Sektor, true, 42]
+Sektor
+[]'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, and functions\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, functions, and arrays\n'
