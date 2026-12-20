@@ -13,9 +13,17 @@ Numeric variable: Hello
 2
 5
 Calculated: 32
-30'
+30
+true
+false
+true
+true
+true
+true
+true
+true'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, f-strings, and integer arithmetic\n'
+printf 'PASS: variables, f-strings, arithmetic, booleans, and comparisons\n'
