@@ -14,3 +14,15 @@ print f"Hello, {name}!"
 let greeting = f"Welcome to {name}."
 print greeting
 print f"Numeric variable: {1}"
+
+# Integer arithmetic and precedence
+let base = 10
+let result = base + 5 * 2
+print result
+print (base + 5) * 2
+print 20 / 4
+print 17 % 5
+print -3 + 8
+print f"Calculated: {base * 3 + 2}"
+let calculated = 6 * (4 + 1)
+print calculated
