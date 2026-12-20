@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-actual="$(./build/sektor tests/basic.sek)"
+actual="$(./build/sektor tests/basic.sek | tr -d '\r')"
 expected='Building:
 Sample APK
 Hello
