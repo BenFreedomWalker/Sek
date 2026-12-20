@@ -1,0 +1,5 @@
+# Sektor language: first interpreter milestone
+let project = "Sample APK"
+let target = project
+print "Building:"
+print target
