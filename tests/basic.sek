@@ -3,3 +3,7 @@ let project = "Sample APK"
 let target = project
 print "Building:"
 print target
+
+# Numeric variable names
+let 1 = "Hello"
+print 1
