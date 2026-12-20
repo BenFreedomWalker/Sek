@@ -59,9 +59,18 @@ done
 40
 [Sektor, true, 42]
 Sektor
-[]'
+[]
+1
+3
+4
+while control finished
+0
+2
+for control finished
+0
+1'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, functions, and arrays\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, functions, arrays, and loop control\n'

@@ -195,7 +195,7 @@ print "Finished"
 
 This prints `0`, `1`, `2`, then `Finished`. The condition must be boolean. A loop may contain conditionals and other loops, and loops may be nested. Every `while` requires one matching `endwhile`.
 
-Make sure the loop can eventually become false. Sektor does not currently provide `break` or `continue`.
+Use `break` to leave the nearest enclosing loop. Use `continue` to skip the rest of the current iteration and re-check the condition.
 
 ## For loops: for, endfor
 
@@ -315,4 +315,43 @@ let values = [1, 2]
 print values[2]       # out of bounds
 values[-1] = 4        # negative index
 let nested = [[1, 2]] # nested arrays are unsupported
+```
+
+## Loop control: break and continue
+
+`break` exits the nearest enclosing `while` or C-style `for` loop. `continue` skips the rest of the current iteration.
+
+```sek
+let count = 0
+while count < 10
+    let count = count + 1
+    if count == 2
+        continue
+    end
+    if count == 5
+        break
+    end
+    print count
+endwhile
+```
+
+A `while` loop's `continue` re-checks its condition. In a C-style `for` loop, `continue` runs the update expression before checking the condition again:
+
+```sek
+for (let i = 0; i < 5; i++)
+    if i == 2
+        continue
+    end
+    if i == 4
+        break
+    end
+    print i
+endfor
+```
+
+Both statements affect only the nearest enclosing loop, and may appear inside nested `if` blocks. A nested loop handles its own loop-control statements. They take no expression or argument and are errors outside a loop.
+
+```sek
+break    # invalid: outside a loop
+continue # invalid: outside a loop
 ```
