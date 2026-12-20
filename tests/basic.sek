@@ -93,3 +93,33 @@ for (let outer_for = 0; outer_for < 2; outer_for++)
         let inner_for = inner_for + 1
     endwhile
 endfor
+
+# Functions: parameters, return values, nesting and recursion
+fn add(a, b)
+    return a + b
+endfn
+print add(4, 5)
+let answer = add(10, add(2, 3))
+print answer
+
+fn greet(person)
+    print f"Hello, {person}!"
+    return "done"
+endfn
+print greet("Sektor")
+
+fn factorial(n)
+    if n <= 1
+        return 1
+    end
+    return n * factorial(n - 1)
+endfn
+print factorial(5)
+
+let outside = 77
+fn local_test(outside)
+    let temporary = outside + 1
+    return temporary
+endfn
+print local_test(8)
+print outside

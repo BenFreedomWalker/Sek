@@ -11,7 +11,7 @@
 
 typedef enum {
     T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
-    T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_SEMI, T_INC, T_DEC,
+    T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_SEMI, T_COMMA, T_INC, T_DEC,
     T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN
 } TokenType;
 
@@ -19,6 +19,21 @@ typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
 typedef enum { V_NUMBER, V_STRING, V_BOOL } ValueType;
 typedef struct { ValueType type; long number; char string[MAX_VALUE]; } Value;
 typedef struct { char name[MAX_NAME]; Value value; } Variable;
+#define MAX_FUNCTIONS 64
+#define MAX_PARAMS 16
+#define MAX_CALL_DEPTH 32
+typedef struct {
+    char name[MAX_NAME];
+    char params[MAX_PARAMS][MAX_NAME];
+    size_t param_count, body_start, body_end;
+    unsigned line;
+} Function;
+
+static Function functions[MAX_FUNCTIONS];
+static size_t function_count;
+static unsigned call_depth;
+static int returning;
+static Value return_value;
 
 static Token tokens[MAX_TOKENS];
 static size_t token_count;
@@ -68,6 +83,7 @@ static void tokenize(const char *src) {
             case '(': op = T_LPAREN; break;
             case ')': op = T_RPAREN; break;
             case ';': op = T_SEMI; break;
+            case ',': op = T_COMMA; break;
             default: break;
         }
         if (op != T_EOF) { add_token(op, src, 1, line); src++; continue; }
@@ -139,6 +155,8 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
 static Value parse_expression(void);
 static Value parse_arithmetic(void);
 static Value resolve_fstring(Token *t);
+static Value call_function(Function *fn, Value *args);
+static Function *find_function(const char *name);
 
 static Value parse_primary(void) {
     Token *t = take();
@@ -158,6 +176,24 @@ static Value parse_primary(void) {
         Value v = parse_primary();
         if (v.type != V_BOOL) fail(t->line, "'not' requires a boolean");
         v.number = !v.number; return v;
+    }
+    if (t->type == T_IDENT && peek()->type == T_LPAREN) {
+        Function *fn = find_function(t->text);
+        if (!fn) fail(t->line, "undefined function");
+        take();
+        Value args[MAX_PARAMS];
+        size_t count = 0;
+        if (peek()->type != T_RPAREN) {
+            for (;;) {
+                if (count >= MAX_PARAMS) fail(t->line, "too many function arguments");
+                args[count++] = parse_expression();
+                if (peek()->type != T_COMMA) break;
+                take();
+            }
+        }
+        if (peek()->type != T_RPAREN) fail(peek()->line, "expected ')' after function arguments");
+        take();
+        return call_function(fn, args);
     }
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
@@ -333,6 +369,99 @@ static Value resolve_token(Token *t) {
 
 static TokenType execute_block(int nested);
 
+static Function *find_function(const char *name) {
+    for (size_t i = 0; i < function_count; i++)
+        if (strcmp(functions[i].name, name) == 0) return &functions[i];
+    return NULL;
+}
+
+static void register_functions(void) {
+    function_count = 0;
+    for (size_t i = 0; i < token_count; i++) {
+        if (tokens[i].type != T_IDENT || strcmp(tokens[i].text, "fn") != 0) continue;
+        Token *name = &tokens[++i];
+        if (name->type != T_IDENT) fail(name->line, "fn expects a function name");
+        if (find_function(name->text)) fail(name->line, "function already defined");
+        if (function_count >= MAX_FUNCTIONS) fail(name->line, "too many functions");
+        Function *fn = &functions[function_count++];
+        memset(fn, 0, sizeof(*fn));
+        if (strlen(name->text) >= MAX_NAME) fail(name->line, "function name is too long");
+        strcpy(fn->name, name->text);
+        fn->line = name->line;
+        if (tokens[i + 1].type != T_LPAREN) fail(name->line, "expected '(' after function name");
+        i += 2;
+        if (tokens[i].type != T_RPAREN) {
+            for (;;) {
+                Token *param = &tokens[i++];
+                if (param->type != T_IDENT) fail(param->line, "expected parameter name");
+                if (fn->param_count >= MAX_PARAMS) fail(param->line, "too many function parameters");
+                if (strlen(param->text) >= MAX_NAME) fail(param->line, "parameter name is too long");
+                for (size_t p = 0; p < fn->param_count; p++)
+                    if (strcmp(fn->params[p], param->text) == 0) fail(param->line, "duplicate parameter name");
+                strcpy(fn->params[fn->param_count++], param->text);
+                if (tokens[i].type != T_COMMA) break;
+                i++;
+            }
+        }
+        if (tokens[i].type != T_RPAREN) fail(name->line, "expected ')' after parameters");
+        i++;
+        if (tokens[i].type != T_NEWLINE) fail(name->line, "expected newline after function header");
+        fn->body_start = i + 1;
+        size_t end = fn->body_start;
+        while (end < token_count && !(tokens[end].type == T_IDENT &&
+               strcmp(tokens[end].text, "endfn") == 0)) {
+            if (tokens[end].type == T_IDENT && strcmp(tokens[end].text, "fn") == 0)
+                fail(tokens[end].line, "nested function declarations are not supported");
+            end++;
+        }
+        if (end >= token_count) fail(name->line, "missing 'endfn' for function");
+        fn->body_end = end;
+    }
+}
+
+static Value call_function(Function *fn, Value *args) {
+    if (call_depth >= MAX_CALL_DEPTH) fail(fn->line, "maximum function call depth exceeded");
+    if (fn->param_count > MAX_PARAMS) fail(fn->line, "invalid function parameter count");
+    for (size_t i = 0; i < fn->param_count; i++) {
+        (void)args[i];
+    }
+    Variable *saved_vars = malloc(sizeof(vars));
+    if (!saved_vars) { perror("sektor: malloc"); exit(EXIT_FAILURE); }
+    memcpy(saved_vars, vars, sizeof(vars));
+    size_t saved_count = var_count;
+    size_t saved_pos = pos;
+    int saved_returning = returning;
+    Value saved_return_value = return_value;
+
+    for (size_t i = 0; i < fn->param_count; i++) {
+        Variable *v = find_var(fn->params[i]);
+        if (!v) {
+            if (var_count >= MAX_VARS) fail(fn->line, "too many variables");
+            v = &vars[var_count++];
+            strcpy(v->name, fn->params[i]);
+        }
+        v->value = args[i];
+    }
+
+    returning = 0;
+    return_value = number_value(0);
+    call_depth++;
+    pos = fn->body_start;
+    execute_block(1);
+    if (!returning && (peek()->type != T_IDENT || strcmp(peek()->text, "endfn") != 0))
+        fail(fn->line, "invalid function terminator");
+    Value result = returning ? return_value : number_value(0);
+    call_depth--;
+
+    memcpy(vars, saved_vars, sizeof(vars));
+    var_count = saved_count;
+    free(saved_vars);
+    pos = saved_pos;
+    returning = saved_returning;
+    return_value = saved_return_value;
+    return result;
+}
+
 static size_t find_loop_end(size_t start, unsigned line, const char *opening) {
     const char *stack[MAX_TOKENS];
     size_t depth = 1;
@@ -374,17 +503,32 @@ static TokenType skip_branch(void) {
 
 static TokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
+        if (returning) return T_EOF;
         if (peek()->type == T_NEWLINE) { take(); continue; }
         if (peek()->type == T_IDENT &&
             (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
-             strcmp(peek()->text, "endwhile") == 0 || strcmp(peek()->text, "endfor") == 0)) {
+             strcmp(peek()->text, "endwhile") == 0 || strcmp(peek()->text, "endfor") == 0 ||
+             strcmp(peek()->text, "endfn") == 0)) {
             if (!nested) fail(peek()->line, "unexpected block terminator");
             return peek()->type;
         }
         Token *command = take();
         if (command->type != T_IDENT) fail(command->line, "expected a statement");
 
-        if (strcmp(command->text, "while") == 0) {
+        if (strcmp(command->text, "fn") == 0) {
+            Function *fn = find_function(peek()->text);
+            if (!fn) fail(command->line, "invalid function declaration");
+            pos = fn->body_end + 1;
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "expected newline after endfn");
+        } else if (strcmp(command->text, "return") == 0) {
+            if (!call_depth) fail(command->line, "return used outside a function");
+            return_value = parse_expression();
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "unexpected token after return");
+            returning = 1;
+            return T_EOF;
+        } else if (strcmp(command->text, "while") == 0) {
             size_t condition_pos = pos;
             Value initial = parse_expression();
             if (initial.type != V_BOOL) fail(command->line, "while condition must be boolean");
@@ -403,6 +547,7 @@ static TokenType execute_block(int nested) {
 
                 pos = body_start;
                 execute_block(1);
+                if (returning) return T_EOF;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endwhile") != 0)
                     fail(command->line, "invalid while loop terminator");
             }
@@ -462,6 +607,7 @@ static TokenType execute_block(int nested) {
                 if (!condition.number) break;
                 pos = body_start;
                 execute_block(1);
+                if (returning) return T_EOF;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endfor") != 0)
                     fail(command->line, "invalid for loop terminator");
                 pos = update_start;
@@ -493,6 +639,7 @@ static TokenType execute_block(int nested) {
             take();
             if (condition.number) {
                 TokenType stop = execute_block(1);
+                if (returning) return T_EOF;
                 if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
                     take();
                     if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
@@ -506,6 +653,7 @@ static TokenType execute_block(int nested) {
                     if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
                     take();
                     execute_block(1);
+                    if (returning) return T_EOF;
                 }
             }
             if (peek()->type != T_IDENT || strcmp(peek()->text, "end") != 0)
@@ -583,6 +731,7 @@ int main(int argc, char **argv) {
     source_name = argv[1];
     char *source = read_file(argv[1]);
     tokenize(source);
+    register_functions();
     execute();
     free(source);
     return EXIT_SUCCESS;

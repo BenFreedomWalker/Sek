@@ -222,3 +222,58 @@ endfor
 ```
 
 The initializer must declare a numeric variable. The condition must evaluate to a boolean. The update must target an existing numeric variable and produce a number when using assignment. The body can contain conditionals, while loops, and nested for loops. Each `for` requires one matching `endfor`.
+
+
+## Functions: fn, return, endfn
+
+Define a function with `fn`, give it a name, and list zero or more parameter names in parentheses. The function body ends with `endfn`.
+
+```sek
+fn add(a, b)
+    return a + b
+endfn
+
+print add(4, 5)
+```
+
+A function call is an expression: write the function name followed by arguments in parentheses. Arguments are evaluated from left to right and separated by commas. The number of arguments must match the number of parameters.
+
+```sek
+fn greet(person)
+    print f"Hello, {person}!"
+    return "finished"
+endfn
+
+let status = greet("Sektor")
+print status
+```
+
+Use `return expression` to send a value back to the caller. A function may return numbers, strings, or booleans. A function that reaches `endfn` without executing `return` returns numeric `0`.
+
+Calls can be nested and used inside larger expressions. Recursive calls are supported:
+
+```sek
+fn factorial(n)
+    if n <= 1
+        return 1
+    end
+    return n * factorial(n - 1)
+endfn
+
+print factorial(5) # 120
+```
+
+Function-local variables and parameters are restored when the function finishes, so they do not overwrite variables in the caller. Functions can read existing global variables. Function declarations are registered before the script runs, so a function can call another function declared later in the file.
+
+Function names and parameter names must be identifiers. Parameters must be unique within a function. Up to 16 parameters and 64 function declarations are supported; call depth is limited to 32. Function declarations cannot be nested. Every function requires one matching `endfn`. `return` is only valid inside a function.
+
+Invalid examples:
+
+```sek
+fn broken(a, a) # duplicate parameter
+    return a
+endfn
+
+print missing(1) # undefined function
+return 5         # return outside a function
+```

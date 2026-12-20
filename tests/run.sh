@@ -45,9 +45,16 @@ for finished
 0:0
 0:1
 1:0
-1:1'
+1:1
+9
+15
+Hello, Sektor!
+done
+120
+9
+77'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, and C-style for loops\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, and functions\n'
