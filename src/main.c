@@ -11,12 +11,12 @@
 
 typedef enum {
     T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
-    T_EQUAL, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
-    T_LPAREN, T_RPAREN
+    T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE,
+    T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN
 } TokenType;
 
 typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
-typedef enum { V_NUMBER, V_STRING } ValueType;
+typedef enum { V_NUMBER, V_STRING, V_BOOL } ValueType;
 typedef struct { ValueType type; long number; char string[MAX_VALUE]; } Value;
 typedef struct { char name[MAX_NAME]; Value value; } Variable;
 
@@ -50,8 +50,14 @@ static void tokenize(const char *src) {
         if (*src == '\n') { add_token(T_NEWLINE, "", 0, line++); src++; continue; }
         if (*src == '#') { while (*src && *src != '\n') src++; continue; }
         TokenType op = T_EOF;
+        if (src[0] == '=' && src[1] == '=') { add_token(T_EQEQ, src, 2, line); src += 2; continue; }
+        if (src[0] == '!' && src[1] == '=') { add_token(T_NE, src, 2, line); src += 2; continue; }
+        if (src[0] == '<' && src[1] == '=') { add_token(T_LE, src, 2, line); src += 2; continue; }
+        if (src[0] == '>' && src[1] == '=') { add_token(T_GE, src, 2, line); src += 2; continue; }
         switch (*src) {
             case '=': op = T_EQUAL; break;
+            case '<': op = T_LT; break;
+            case '>': op = T_GT; break;
             case '+': op = T_PLUS; break;
             case '-': op = T_MINUS; break;
             case '*': op = T_STAR; break;
@@ -128,6 +134,7 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
 }
 
 static Value parse_expression(void);
+static Value parse_arithmetic(void);
 
 static Value parse_primary(void) {
     Token *t = take();
@@ -136,6 +143,17 @@ static Value parse_primary(void) {
         long n = strtol(t->text, &end, 10);
         if (!end || *end) fail(t->line, "invalid integer");
         return number_value(n);
+    }
+    if (t->type == T_IDENT && strcmp(t->text, "true") == 0) {
+        Value v = number_value(1); v.type = V_BOOL; return v;
+    }
+    if (t->type == T_IDENT && strcmp(t->text, "false") == 0) {
+        Value v = number_value(0); v.type = V_BOOL; return v;
+    }
+    if (t->type == T_IDENT && strcmp(t->text, "not") == 0) {
+        Value v = parse_primary();
+        if (v.type != V_BOOL) fail(t->line, "'not' requires a boolean");
+        v.number = !v.number; return v;
     }
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
@@ -186,7 +204,7 @@ static Value parse_product(void) {
     return left;
 }
 
-static Value parse_expression(void) {
+static Value parse_arithmetic(void) {
     Value left = parse_product();
     while (peek()->type == T_PLUS || peek()->type == T_MINUS) {
         Token *op = take();
@@ -207,8 +225,41 @@ static Value parse_expression(void) {
     return left;
 }
 
+static Value parse_comparison(void) {
+    Value left = parse_arithmetic();
+    TokenType op = peek()->type;
+    if (op != T_EQEQ && op != T_NE && op != T_LT && op != T_LE && op != T_GT && op != T_GE)
+        return left;
+    Token *token = take();
+    Value right = parse_arithmetic();
+    int result;
+    if (left.type != right.type) fail(token->line, "comparison requires values of the same type");
+    if (left.type == V_STRING) result = strcmp(left.string, right.string);
+    else result = (left.number > right.number) - (left.number < right.number);
+    int truth = op == T_EQEQ ? result == 0 : op == T_NE ? result != 0 :
+                op == T_LT ? result < 0 : op == T_LE ? result <= 0 :
+                op == T_GT ? result > 0 : result >= 0;
+    Value value = number_value(truth); value.type = V_BOOL; return value;
+}
+
+static Value parse_expression(void) {
+    Value left = parse_comparison();
+    while (peek()->type == T_IDENT &&
+           (strcmp(peek()->text, "and") == 0 || strcmp(peek()->text, "or") == 0)) {
+        Token *op = take();
+        if (left.type != V_BOOL) fail(op->line, "logical operators require booleans");
+        Value right = parse_comparison();
+        if (right.type != V_BOOL) fail(op->line, "logical operators require booleans");
+        left.number = strcmp(op->text, "and") == 0
+            ? (left.number && right.number) : (left.number || right.number);
+        left.type = V_BOOL;
+    }
+    return left;
+}
+
 static void value_to_text(Value value, char *out, size_t size) {
     if (value.type == V_STRING) snprintf(out, size, "%s", value.string);
+    else if (value.type == V_BOOL) snprintf(out, size, "%s", value.number ? "true" : "false");
     else snprintf(out, size, "%ld", value.number);
 }
 
