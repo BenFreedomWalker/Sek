@@ -36,3 +36,23 @@ print 5 != 3
 print "alpha" < "beta"
 print true and not false
 print false or true
+
+# Conditional execution
+let score = 7
+if score >= 5
+    print "passed"
+else
+    print "failed"
+end
+if score < 5
+    print "this must not appear"
+else
+    print "else branch"
+end
+if true
+    if false
+        print "nested failure"
+    else
+        print "nested else"
+    end
+end
