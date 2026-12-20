@@ -123,3 +123,16 @@ fn local_test(outside)
 endfn
 print local_test(8)
 print outside
+
+# Arrays: literals, indexing, assignment, and mixed primitive values
+let numbers = [10, 20, 30]
+print numbers
+print numbers[0]
+print numbers[2]
+numbers[1] = numbers[0] + numbers[2]
+print numbers[1]
+let mixed = ["Sektor", true, 42]
+print mixed
+print mixed[0]
+let empty = []
+print empty

@@ -12,13 +12,18 @@
 typedef enum {
     T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
     T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_SEMI, T_COMMA, T_INC, T_DEC,
-    T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN
+    T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN, T_LBRACKET, T_RBRACKET
 } TokenType;
 
 typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
-typedef enum { V_NUMBER, V_STRING, V_BOOL } ValueType;
+typedef enum { V_NUMBER, V_STRING, V_BOOL, V_ARRAY } ValueType;
 typedef struct { ValueType type; long number; char string[MAX_VALUE]; } Value;
 typedef struct { char name[MAX_NAME]; Value value; } Variable;
+#define MAX_ARRAYS 64
+#define MAX_ARRAY_ITEMS 32
+typedef struct { size_t length; Value items[MAX_ARRAY_ITEMS]; } Array;
+static Array arrays[MAX_ARRAYS];
+static size_t array_count;
 #define MAX_FUNCTIONS 64
 #define MAX_PARAMS 16
 #define MAX_CALL_DEPTH 32
@@ -82,6 +87,8 @@ static void tokenize(const char *src) {
             case '%': op = T_PERCENT; break;
             case '(': op = T_LPAREN; break;
             case ')': op = T_RPAREN; break;
+            case '[': op = T_LBRACKET; break;
+            case ']': op = T_RBRACKET; break;
             case ';': op = T_SEMI; break;
             case ',': op = T_COMMA; break;
             default: break;
@@ -198,7 +205,36 @@ static Value parse_primary(void) {
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
         if (!v) fail(t->line, "undefined variable");
-        return v->value;
+        Value value = v->value;
+        if (peek()->type == T_LBRACKET) {
+            if (value.type != V_ARRAY) fail(t->line, "indexing requires an array");
+            take();
+            Value index = require_number(parse_expression(), t->line);
+            if (peek()->type != T_RBRACKET) fail(peek()->line, "expected ']' after array index");
+            take();
+            if (index.number < 0 || (unsigned long)index.number >= arrays[value.number].length)
+                fail(t->line, "array index out of bounds");
+            return arrays[value.number].items[index.number];
+        }
+        return value;
+    }
+    if (t->type == T_LBRACKET) {
+        if (array_count >= MAX_ARRAYS) fail(t->line, "too many arrays");
+        size_t id = array_count++;
+        arrays[id].length = 0;
+        if (peek()->type != T_RBRACKET) {
+            for (;;) {
+                if (arrays[id].length >= MAX_ARRAY_ITEMS) fail(t->line, "array has too many elements");
+                Value item = parse_expression();
+                if (item.type == V_ARRAY) fail(t->line, "nested arrays are not supported");
+                arrays[id].items[arrays[id].length++] = item;
+                if (peek()->type != T_COMMA) break;
+                take();
+            }
+        }
+        if (peek()->type != T_RBRACKET) fail(peek()->line, "expected ']' after array elements");
+        take();
+        Value value = number_value((long)id); value.type = V_ARRAY; return value;
     }
     if (t->type == T_LPAREN) {
         Value v = parse_expression();
@@ -301,7 +337,20 @@ static Value parse_expression(void) {
 static void value_to_text(Value value, char *out, size_t size) {
     if (value.type == V_STRING) snprintf(out, size, "%s", value.string);
     else if (value.type == V_BOOL) snprintf(out, size, "%s", value.number ? "true" : "false");
-    else snprintf(out, size, "%ld", value.number);
+    else if (value.type == V_ARRAY) {
+        size_t used = 0;
+        int n = snprintf(out, size, "[");
+        if (n < 0 || (size_t)n >= size) return;
+        used = (size_t)n;
+        for (size_t i = 0; i < arrays[value.number].length; i++) {
+            char item[MAX_VALUE];
+            value_to_text(arrays[value.number].items[i], item, sizeof(item));
+            n = snprintf(out + used, size - used, "%s%s", i ? ", " : "", item);
+            if (n < 0 || (size_t)n >= size - used) return;
+            used += (size_t)n;
+        }
+        snprintf(out + used, size - used, "]");
+    } else snprintf(out, size, "%ld", value.number);
 }
 
 static Value resolve_fstring(Token *t) {
@@ -687,6 +736,23 @@ static TokenType execute_block(int nested) {
                 strcpy(v->name, name->text);
             }
             v->value = value;
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "unexpected token after statement");
+        } else if (peek()->type == T_LBRACKET) {
+            Variable *array_var = find_var(command->text);
+            if (!array_var || array_var->value.type != V_ARRAY)
+                fail(command->line, "indexed assignment requires an array variable");
+            take();
+            Value index = require_number(parse_expression(), command->line);
+            if (peek()->type != T_RBRACKET) fail(peek()->line, "expected ']' after array index");
+            take();
+            if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' after array index");
+            take();
+            Value item = parse_expression();
+            if (item.type == V_ARRAY) fail(command->line, "nested arrays are not supported");
+            if (index.number < 0 || (unsigned long)index.number >= arrays[array_var->value.number].length)
+                fail(command->line, "array index out of bounds");
+            arrays[array_var->value.number].items[index.number] = item;
             if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
                 fail(peek()->line, "unexpected token after statement");
         } else {

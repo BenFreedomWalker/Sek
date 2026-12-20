@@ -277,3 +277,42 @@ endfn
 print missing(1) # undefined function
 return 5         # return outside a function
 ```
+
+
+## Arrays: literals, indexing, and assignment
+
+Create an array with square brackets and comma-separated values. Arrays can contain numbers, strings, and booleans. Empty arrays are allowed.
+
+```sek
+let numbers = [10, 20, 30]
+let empty = []
+let mixed = ["Sektor", true, 42]
+```
+
+Read an element with a zero-based index in square brackets. The index must be a number within the array's current bounds.
+
+```sek
+print numbers[0] # 10
+print numbers[2] # 30
+```
+
+Change an existing element with indexed assignment:
+
+```sek
+numbers[1] = 99
+numbers[2] = numbers[0] + numbers[1]
+print numbers
+```
+
+Printing an array displays its elements between square brackets, separated by commas. Strings are printed without quotation marks. Arrays can be stored in variables, passed to functions as values, and used in expressions through indexing. Array values are shared references: changing an element through one variable is visible through another variable that refers to the same array.
+
+Array indices start at `0`. Negative indices and indices equal to or greater than the array length are errors. Nested arrays are not supported. Each array can contain up to 32 elements, and a script can create up to 64 arrays. Array elements must be numbers, strings, or booleans.
+
+Invalid examples:
+
+```sek
+let values = [1, 2]
+print values[2]       # out of bounds
+values[-1] = 4        # negative index
+let nested = [[1, 2]] # nested arrays are unsupported
+```
