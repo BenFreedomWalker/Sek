@@ -135,6 +135,7 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
 
 static Value parse_expression(void);
 static Value parse_arithmetic(void);
+static Value resolve_fstring(Token *t);
 
 static Value parse_primary(void) {
     Token *t = take();
@@ -176,6 +177,7 @@ static Value parse_primary(void) {
         return v;
     }
     if (t->type == T_STRING) return string_value(t->text);
+    if (t->type == T_FSTRING) return resolve_fstring(t);
     fail(t->line, "expected a number, string, variable, or '('");
     return number_value(0);
 }
@@ -335,8 +337,7 @@ static void execute(void) {
 
         if (strcmp(command->text, "print") == 0) {
             Value value;
-            if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
-            else if (peek()->type == T_NUMBER &&
+            if (peek()->type == T_NUMBER &&
                      (tokens[pos + 1].type == T_NEWLINE || tokens[pos + 1].type == T_EOF)) {
                 Variable *numeric_name = find_var(peek()->text);
                 if (numeric_name) {
@@ -357,8 +358,7 @@ static void execute(void) {
             if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' after variable name");
             take();
             Value value;
-            if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
-            else value = parse_expression();
+            value = parse_expression();
             Variable *v = find_var(name->text);
             if (!v) {
                 if (var_count >= MAX_VARS) fail(name->line, "too many variables");
