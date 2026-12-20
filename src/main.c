@@ -8,7 +8,7 @@
 #define MAX_NAME 64
 #define MAX_VALUE 4096
 
-typedef enum { T_EOF, T_NEWLINE, T_IDENT, T_STRING, T_EQUAL } TokenType;
+typedef enum { T_EOF, T_NEWLINE, T_IDENT, T_STRING, T_FSTRING, T_EQUAL } TokenType;
 typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
 typedef struct { char name[MAX_NAME]; char value[MAX_VALUE]; } Variable;
 
@@ -40,7 +40,9 @@ static void tokenize(const char *src) {
         if (*src == '\n') { add_token(T_NEWLINE, "", 0, line++); src++; continue; }
         if (*src == '#') { while (*src && *src != '\n') src++; continue; }
         if (*src == '=') { add_token(T_EQUAL, src, 1, line); src++; continue; }
-        if (*src == '"') {
+        if (*src == '"' || (*src == 'f' && src[1] == '"')) {
+            TokenType type = *src == 'f' ? T_FSTRING : T_STRING;
+            if (type == T_FSTRING) src++;
             char value[MAX_VALUE]; size_t n = 0; src++;
             while (*src && *src != '"') {
                 char c = *src++;
@@ -57,7 +59,7 @@ static void tokenize(const char *src) {
             }
             if (*src != '"') fail(line, "unterminated string literal");
             src++;
-            add_token(T_STRING, value, n, line);
+            add_token(type, value, n, line);
             continue;
         }
         if (isalpha((unsigned char)*src) || isdigit((unsigned char)*src) || *src == '_') {
@@ -80,15 +82,51 @@ static Variable *find_var(const char *name) {
     return NULL;
 }
 
-static const char *value_of(Token *t) {
-    if (t->type == T_STRING) return t->text;
+static void append_text(char *out, size_t *length, const char *text, unsigned line) {
+    size_t n = strlen(text);
+    if (*length + n >= MAX_VALUE) fail(line, "formatted string is too long");
+    memcpy(out + *length, text, n);
+    *length += n;
+    out[*length] = '\0';
+}
+
+static void resolve_value(Token *t, char *out) {
+    out[0] = '\0';
+    if (t->type == T_STRING) {
+        snprintf(out, MAX_VALUE, "%s", t->text);
+        return;
+    }
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
         if (!v) fail(t->line, "undefined variable");
-        return v->value;
+        snprintf(out, MAX_VALUE, "%s", v->value);
+        return;
     }
-    fail(t->line, "expected a string or variable name");
-    return "";
+    if (t->type == T_FSTRING) {
+        size_t length = 0;
+        const char *p = t->text;
+        while (*p) {
+            if (*p != '{') {
+                char literal[2] = {*p++, '\0'};
+                append_text(out, &length, literal, t->line);
+                continue;
+            }
+            const char *start = ++p;
+            while (isalnum((unsigned char)*p) || *p == '_') p++;
+            if (p == start || *p != '}') fail(t->line, "f-string expects a variable inside '{...}'");
+            size_t name_length = (size_t)(p - start);
+            if (name_length >= MAX_NAME) fail(t->line, "variable name is too long");
+            char name[MAX_NAME];
+            memcpy(name, start, name_length);
+            name[name_length] = '\0';
+            Variable *v = find_var(name);
+            if (!v) fail(t->line, "undefined variable in f-string");
+            append_text(out, &length, v->value, t->line);
+            p++;
+        }
+        return;
+    }
+    fail(t->line, "expected a string, f-string, or variable name");
 }
 
 static void expect(Token *t, TokenType type, const char *message) {
@@ -104,19 +142,21 @@ static void execute(void) {
 
         if (strcmp(command->text, "print") == 0) {
             Token *arg = take(&p);
-            if (arg->type != T_STRING && arg->type != T_IDENT)
-                fail(arg->line, "print expects a string or variable name");
-            puts(value_of(arg));
+            if (arg->type != T_STRING && arg->type != T_FSTRING && arg->type != T_IDENT)
+                fail(arg->line, "print expects a string, f-string, or variable name");
+            char output[MAX_VALUE];
+            resolve_value(arg, output);
+            puts(output);
         } else if (strcmp(command->text, "let") == 0) {
             Token *name = take(&p);
             expect(name, T_IDENT, "let expects a variable name");
             if (strlen(name->text) >= MAX_NAME) fail(name->line, "variable name is too long");
             expect(take(&p), T_EQUAL, "expected '=' after variable name");
             Token *value = take(&p);
-            if (value->type != T_STRING && value->type != T_IDENT)
-                fail(value->line, "variable value must be a string or another variable");
+            if (value->type != T_STRING && value->type != T_FSTRING && value->type != T_IDENT)
+                fail(value->line, "variable value must be a string, f-string, or another variable");
             char resolved[MAX_VALUE];
-            snprintf(resolved, sizeof(resolved), "%s", value_of(value));
+            resolve_value(value, resolved);
             Variable *v = find_var(name->text);
             if (!v) {
                 if (var_count >= MAX_VARS) fail(name->line, "too many variables");
