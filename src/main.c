@@ -2,21 +2,30 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <limits.h>
 
 #define MAX_TOKENS 4096
 #define MAX_VARS 256
 #define MAX_NAME 64
 #define MAX_VALUE 4096
 
-typedef enum { T_EOF, T_NEWLINE, T_IDENT, T_STRING, T_FSTRING, T_EQUAL } TokenType;
+typedef enum {
+    T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
+    T_EQUAL, T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT,
+    T_LPAREN, T_RPAREN
+} TokenType;
+
 typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
-typedef struct { char name[MAX_NAME]; char value[MAX_VALUE]; } Variable;
+typedef enum { V_NUMBER, V_STRING } ValueType;
+typedef struct { ValueType type; long number; char string[MAX_VALUE]; } Value;
+typedef struct { char name[MAX_NAME]; Value value; } Variable;
 
 static Token tokens[MAX_TOKENS];
 static size_t token_count;
 static Variable vars[MAX_VARS];
 static size_t var_count;
 static const char *source_name;
+static size_t pos;
 
 static void fail(unsigned line, const char *message) {
     fprintf(stderr, "%s:%u: error: %s\n", source_name, line, message);
@@ -35,11 +44,24 @@ static void add_token(TokenType type, const char *text, size_t length, unsigned 
 
 static void tokenize(const char *src) {
     unsigned line = 1;
+    token_count = 0;
     while (*src) {
         if (*src == ' ' || *src == '\t' || *src == '\r') { src++; continue; }
         if (*src == '\n') { add_token(T_NEWLINE, "", 0, line++); src++; continue; }
         if (*src == '#') { while (*src && *src != '\n') src++; continue; }
-        if (*src == '=') { add_token(T_EQUAL, src, 1, line); src++; continue; }
+        TokenType op = T_EOF;
+        switch (*src) {
+            case '=': op = T_EQUAL; break;
+            case '+': op = T_PLUS; break;
+            case '-': op = T_MINUS; break;
+            case '*': op = T_STAR; break;
+            case '/': op = T_SLASH; break;
+            case '%': op = T_PERCENT; break;
+            case '(': op = T_LPAREN; break;
+            case ')': op = T_RPAREN; break;
+            default: break;
+        }
+        if (op != T_EOF) { add_token(op, src, 1, line); src++; continue; }
         if (*src == '"' || (*src == 'f' && src[1] == '"')) {
             TokenType type = *src == 'f' ? T_FSTRING : T_STRING;
             if (type == T_FSTRING) src++;
@@ -62,7 +84,13 @@ static void tokenize(const char *src) {
             add_token(type, value, n, line);
             continue;
         }
-        if (isalpha((unsigned char)*src) || isdigit((unsigned char)*src) || *src == '_') {
+        if (isdigit((unsigned char)*src)) {
+            const char *start = src++;
+            while (isdigit((unsigned char)*src)) src++;
+            add_token(T_NUMBER, start, (size_t)(src - start), line);
+            continue;
+        }
+        if (isalpha((unsigned char)*src) || *src == '_') {
             const char *start = src++;
             while (isalnum((unsigned char)*src) || *src == '_') src++;
             add_token(T_IDENT, start, (size_t)(src - start), line);
@@ -73,13 +101,22 @@ static void tokenize(const char *src) {
     add_token(T_EOF, "", 0, line);
 }
 
-static Token *peek(size_t *pos) { return &tokens[*pos]; }
-static Token *take(size_t *pos) { return &tokens[(*pos)++]; }
+static Token *peek(void) { return &tokens[pos]; }
+static Token *take(void) { return &tokens[pos++]; }
 
 static Variable *find_var(const char *name) {
     for (size_t i = 0; i < var_count; i++)
         if (strcmp(vars[i].name, name) == 0) return &vars[i];
     return NULL;
+}
+
+static Value number_value(long n) {
+    Value v; v.type = V_NUMBER; v.number = n; v.string[0] = '\0'; return v;
+}
+
+static Value string_value(const char *s) {
+    Value v; v.type = V_STRING; v.number = 0;
+    snprintf(v.string, sizeof(v.string), "%s", s); return v;
 }
 
 static void append_text(char *out, size_t *length, const char *text, unsigned line) {
@@ -90,86 +127,177 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
     out[*length] = '\0';
 }
 
-static void resolve_value(Token *t, char *out) {
-    out[0] = '\0';
-    if (t->type == T_STRING) {
-        snprintf(out, MAX_VALUE, "%s", t->text);
-        return;
+static Value parse_expression(void);
+
+static Value parse_primary(void) {
+    Token *t = take();
+    if (t->type == T_NUMBER) {
+        char *end = NULL;
+        long n = strtol(t->text, &end, 10);
+        if (!end || *end) fail(t->line, "invalid integer");
+        return number_value(n);
     }
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
         if (!v) fail(t->line, "undefined variable");
-        snprintf(out, MAX_VALUE, "%s", v->value);
-        return;
+        return v->value;
     }
-    if (t->type == T_FSTRING) {
-        size_t length = 0;
-        const char *p = t->text;
-        while (*p) {
-            if (*p != '{') {
-                char literal[2] = {*p++, '\0'};
-                append_text(out, &length, literal, t->line);
-                continue;
-            }
-            const char *start = ++p;
-            while (isalnum((unsigned char)*p) || *p == '_') p++;
-            if (p == start || *p != '}') fail(t->line, "f-string expects a variable inside '{...}'");
-            size_t name_length = (size_t)(p - start);
-            if (name_length >= MAX_NAME) fail(t->line, "variable name is too long");
-            char name[MAX_NAME];
-            memcpy(name, start, name_length);
-            name[name_length] = '\0';
-            Variable *v = find_var(name);
-            if (!v) fail(t->line, "undefined variable in f-string");
-            append_text(out, &length, v->value, t->line);
-            p++;
+    if (t->type == T_LPAREN) {
+        Value v = parse_expression();
+        if (peek()->type != T_RPAREN) fail(peek()->line, "expected ')'");
+        take();
+        return v;
+    }
+    if (t->type == T_MINUS || t->type == T_PLUS) {
+        Value v = parse_primary();
+        if (v.type != V_NUMBER) fail(t->line, "unary arithmetic requires a number");
+        if (t->type == T_MINUS) {
+            if (v.number == LONG_MIN) fail(t->line, "integer overflow");
+            v.number = -v.number;
         }
-        return;
+        return v;
     }
-    fail(t->line, "expected a string, f-string, or variable name");
+    if (t->type == T_STRING) return string_value(t->text);
+    fail(t->line, "expected a number, string, variable, or '('");
+    return number_value(0);
 }
 
-static void expect(Token *t, TokenType type, const char *message) {
-    if (t->type != type) fail(t->line, message);
+static Value require_number(Value v, unsigned line) {
+    if (v.type != V_NUMBER) fail(line, "arithmetic requires numeric values");
+    return v;
+}
+
+static Value parse_product(void) {
+    Value left = parse_primary();
+    while (peek()->type == T_STAR || peek()->type == T_SLASH || peek()->type == T_PERCENT) {
+        Token *op = take();
+        Value right = require_number(parse_primary(), op->line);
+        left = require_number(left, op->line);
+        if (op->type == T_STAR) {
+            if (right.number && (left.number > LONG_MAX / right.number || left.number < LONG_MIN / right.number))
+                fail(op->line, "integer overflow");
+            left.number *= right.number;
+        } else {
+            if (right.number == 0) fail(op->line, "division by zero");
+            if (left.number == LONG_MIN && right.number == -1) fail(op->line, "integer overflow");
+            left.number = op->type == T_SLASH ? left.number / right.number : left.number % right.number;
+        }
+    }
+    return left;
+}
+
+static Value parse_expression(void) {
+    Value left = parse_product();
+    while (peek()->type == T_PLUS || peek()->type == T_MINUS) {
+        Token *op = take();
+        Value right = require_number(parse_product(), op->line);
+        left = require_number(left, op->line);
+        if (op->type == T_PLUS) {
+            if ((right.number > 0 && left.number > LONG_MAX - right.number) ||
+                (right.number < 0 && left.number < LONG_MIN - right.number))
+                fail(op->line, "integer overflow");
+            left.number += right.number;
+        } else {
+            if ((right.number < 0 && left.number > LONG_MAX + right.number) ||
+                (right.number > 0 && left.number < LONG_MIN + right.number))
+                fail(op->line, "integer overflow");
+            left.number -= right.number;
+        }
+    }
+    return left;
+}
+
+static void value_to_text(Value value, char *out, size_t size) {
+    if (value.type == V_STRING) snprintf(out, size, "%s", value.string);
+    else snprintf(out, size, "%ld", value.number);
+}
+
+static Value resolve_fstring(Token *t) {
+    char out[MAX_VALUE] = "";
+    size_t length = 0;
+    const char *p = t->text;
+    while (*p) {
+        if (*p != '{') {
+            char literal[2] = {*p++, '\0'};
+            append_text(out, &length, literal, t->line);
+            continue;
+        }
+        const char *start = ++p;
+        while (*p && *p != '}') p++;
+        if (*p != '}') fail(t->line, "unterminated f-string expression");
+        size_t n = (size_t)(p - start);
+        if (!n || n >= MAX_VALUE) fail(t->line, "invalid f-string expression");
+        char expression[MAX_VALUE];
+        memcpy(expression, start, n);
+        expression[n] = '\0';
+
+        Token saved[MAX_TOKENS];
+        size_t saved_count = token_count, saved_pos = pos;
+        memcpy(saved, tokens, token_count * sizeof(Token));
+        tokenize(expression);
+        pos = 0;
+        Value v = parse_expression();
+        if (peek()->type != T_EOF) fail(t->line, "invalid f-string expression");
+        char rendered[MAX_VALUE];
+        value_to_text(v, rendered, sizeof(rendered));
+        append_text(out, &length, rendered, t->line);
+        memcpy(tokens, saved, saved_count * sizeof(Token));
+        token_count = saved_count;
+        pos = saved_pos;
+        p++;
+    }
+    return string_value(out);
+}
+
+static Value resolve_token(Token *t) {
+    if (t->type == T_FSTRING) return resolve_fstring(t);
+    if (t->type == T_STRING) return string_value(t->text);
+    if (t->type == T_IDENT) {
+        Variable *v = find_var(t->text);
+        if (!v) fail(t->line, "undefined variable");
+        return v->value;
+    }
+    if (t->type == T_NUMBER) return number_value(strtol(t->text, NULL, 10));
+    fail(t->line, "expected a value");
+    return number_value(0);
 }
 
 static void execute(void) {
-    size_t p = 0;
-    while (peek(&p)->type != T_EOF) {
-        if (peek(&p)->type == T_NEWLINE) { take(&p); continue; }
-        Token *command = take(&p);
-        expect(command, T_IDENT, "expected a statement");
+    pos = 0;
+    while (peek()->type != T_EOF) {
+        if (peek()->type == T_NEWLINE) { take(); continue; }
+        Token *command = take();
+        if (command->type != T_IDENT) fail(command->line, "expected a statement");
 
         if (strcmp(command->text, "print") == 0) {
-            Token *arg = take(&p);
-            if (arg->type != T_STRING && arg->type != T_FSTRING && arg->type != T_IDENT)
-                fail(arg->line, "print expects a string, f-string, or variable name");
+            Value value;
+            if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
+            else value = parse_expression();
             char output[MAX_VALUE];
-            resolve_value(arg, output);
+            value_to_text(value, output, sizeof(output));
             puts(output);
         } else if (strcmp(command->text, "let") == 0) {
-            Token *name = take(&p);
-            expect(name, T_IDENT, "let expects a variable name");
+            Token *name = take();
+            if (name->type != T_IDENT) fail(name->line, "let expects a variable name");
             if (strlen(name->text) >= MAX_NAME) fail(name->line, "variable name is too long");
-            expect(take(&p), T_EQUAL, "expected '=' after variable name");
-            Token *value = take(&p);
-            if (value->type != T_STRING && value->type != T_FSTRING && value->type != T_IDENT)
-                fail(value->line, "variable value must be a string, f-string, or another variable");
-            char resolved[MAX_VALUE];
-            resolve_value(value, resolved);
+            if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' after variable name");
+            take();
+            Value value;
+            if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
+            else value = parse_expression();
             Variable *v = find_var(name->text);
             if (!v) {
                 if (var_count >= MAX_VARS) fail(name->line, "too many variables");
                 v = &vars[var_count++];
                 strcpy(v->name, name->text);
             }
-            snprintf(v->value, sizeof(v->value), "%s", resolved);
+            v->value = value;
         } else {
             fail(command->line, "unknown statement");
         }
 
-        if (peek(&p)->type != T_NEWLINE && peek(&p)->type != T_EOF)
-            fail(peek(&p)->line, "unexpected token after statement");
+        if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+            fail(peek()->line, "unexpected token after statement");
     }
 }
 
