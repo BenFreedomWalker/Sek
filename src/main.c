@@ -155,7 +155,7 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
 static Value parse_expression(void);
 static Value parse_arithmetic(void);
 static Value resolve_fstring(Token *t);
-static Value call_function(Function *fn, Value *args);
+static Value call_function(Function *fn, Value *args, size_t arg_count);
 static Function *find_function(const char *name);
 
 static Value parse_primary(void) {
@@ -193,7 +193,7 @@ static Value parse_primary(void) {
         }
         if (peek()->type != T_RPAREN) fail(peek()->line, "expected ')' after function arguments");
         take();
-        return call_function(fn, args);
+        return call_function(fn, args, count);
     }
     if (t->type == T_IDENT) {
         Variable *v = find_var(t->text);
@@ -419,12 +419,10 @@ static void register_functions(void) {
     }
 }
 
-static Value call_function(Function *fn, Value *args) {
+static Value call_function(Function *fn, Value *args, size_t arg_count) {
+    if (arg_count != fn->param_count) fail(fn->line, "function argument count does not match parameters");
     if (call_depth >= MAX_CALL_DEPTH) fail(fn->line, "maximum function call depth exceeded");
     if (fn->param_count > MAX_PARAMS) fail(fn->line, "invalid function parameter count");
-    for (size_t i = 0; i < fn->param_count; i++) {
-        (void)args[i];
-    }
     Variable *saved_vars = malloc(sizeof(vars));
     if (!saved_vars) { perror("sektor: malloc"); exit(EXIT_FAILURE); }
     memcpy(saved_vars, vars, sizeof(vars));
