@@ -132,6 +132,8 @@ static Value parse_expression(void);
 static Value parse_primary(void) {
     Token *t = take();
     if (t->type == T_NUMBER) {
+        Variable *v = find_var(t->text);
+        if (v) return v->value;
         char *end = NULL;
         long n = strtol(t->text, &end, 10);
         if (!end || *end) fail(t->line, "invalid integer");
@@ -280,7 +282,8 @@ static void execute(void) {
             puts(output);
         } else if (strcmp(command->text, "let") == 0) {
             Token *name = take();
-            if (name->type != T_IDENT) fail(name->line, "let expects a variable name");
+            if (name->type != T_IDENT && name->type != T_NUMBER)
+                fail(name->line, "let expects a variable name");
             if (strlen(name->text) >= MAX_NAME) fail(name->line, "variable name is too long");
             if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' after variable name");
             take();
