@@ -280,7 +280,8 @@ static void execute(void) {
         if (strcmp(command->text, "print") == 0) {
             Value value;
             if (peek()->type == T_STRING || peek()->type == T_FSTRING) value = resolve_token(take());
-            else if (peek()->type == T_NUMBER && tokens[pos + 1].type == T_NEWLINE) {
+            else if (peek()->type == T_NUMBER &&
+                     (tokens[pos + 1].type == T_NEWLINE || tokens[pos + 1].type == T_EOF)) {
                 Variable *numeric_name = find_var(peek()->text);
                 value = numeric_name ? numeric_name->value : parse_expression();
             } else value = parse_expression();
