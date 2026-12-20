@@ -7,3 +7,10 @@ print target
 # Numeric variable names
 let 1 = "Hello"
 print 1
+
+# F-string interpolation
+let name = "Sektor"
+print f"Hello, {name}!"
+let greeting = f"Welcome to {name}."
+print greeting
+print f"Numeric variable: {1}"
