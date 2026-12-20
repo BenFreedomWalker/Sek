@@ -26,3 +26,13 @@ print -3 + 8
 print f"Calculated: {base * 3 + 2}"
 let calculated = 6 * (4 + 1)
 print calculated
+# Boolean values and comparisons
+let enabled = true
+print enabled
+print false
+print 5 > 3
+print 5 == 5
+print 5 != 3
+print "alpha" < "beta"
+print true and not false
+print false or true
