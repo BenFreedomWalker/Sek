@@ -39,9 +39,6 @@ static size_t function_count;
 static unsigned call_depth;
 static int returning;
 static Value return_value;
-typedef enum { LOOP_NONE, LOOP_BREAK, LOOP_CONTINUE } LoopSignal;
-static LoopSignal loop_signal;
-static unsigned loop_depth;
 
 static Token tokens[MAX_TOKENS];
 static size_t token_count;
@@ -483,8 +480,6 @@ static Value call_function(Function *fn, Value *args, size_t arg_count) {
     size_t saved_pos = pos;
     int saved_returning = returning;
     Value saved_return_value = return_value;
-    unsigned saved_loop_depth = loop_depth;
-    LoopSignal saved_loop_signal = loop_signal;
 
     for (size_t i = 0; i < fn->param_count; i++) {
         Variable *v = find_var(fn->params[i]);
@@ -498,8 +493,6 @@ static Value call_function(Function *fn, Value *args, size_t arg_count) {
 
     returning = 0;
     return_value = number_value(0);
-    loop_depth = 0;
-    loop_signal = LOOP_NONE;
     call_depth++;
     pos = fn->body_start;
     execute_block(1);
@@ -514,8 +507,6 @@ static Value call_function(Function *fn, Value *args, size_t arg_count) {
     pos = saved_pos;
     returning = saved_returning;
     return_value = saved_return_value;
-    loop_depth = saved_loop_depth;
-    loop_signal = saved_loop_signal;
     return result;
 }
 
@@ -560,7 +551,7 @@ static TokenType skip_branch(void) {
 
 static TokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
-        if (returning || loop_signal != LOOP_NONE) return T_EOF;
+        if (returning) return T_EOF;
         if (peek()->type == T_NEWLINE) { take(); continue; }
         if (peek()->type == T_IDENT &&
             (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
@@ -578,13 +569,6 @@ static TokenType execute_block(int nested) {
             pos = fn->body_end + 1;
             if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
                 fail(peek()->line, "expected newline after endfn");
-        } else if (strcmp(command->text, "break") == 0 || strcmp(command->text, "continue") == 0) {
-            if (!loop_depth) fail(command->line, "loop control used outside a loop");
-            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
-                fail(peek()->line, "unexpected token after loop control");
-            if (peek()->type == T_NEWLINE) take();
-            loop_signal = strcmp(command->text, "break") == 0 ? LOOP_BREAK : LOOP_CONTINUE;
-            return T_EOF;
         } else if (strcmp(command->text, "return") == 0) {
             if (!call_depth) fail(command->line, "return used outside a function");
             return_value = parse_expression();
@@ -610,12 +594,8 @@ static TokenType execute_block(int nested) {
                 if (!condition.number) break;
 
                 pos = body_start;
-                loop_depth++;
                 execute_block(1);
-                loop_depth--;
                 if (returning) return T_EOF;
-                if (loop_signal == LOOP_BREAK) { loop_signal = LOOP_NONE; break; }
-                if (loop_signal == LOOP_CONTINUE) loop_signal = LOOP_NONE;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endwhile") != 0)
                     fail(command->line, "invalid while loop terminator");
             }
@@ -674,12 +654,8 @@ static TokenType execute_block(int nested) {
                 if (peek()->type != T_SEMI) fail(peek()->line, "invalid for condition");
                 if (!condition.number) break;
                 pos = body_start;
-                loop_depth++;
                 execute_block(1);
-                loop_depth--;
                 if (returning) return T_EOF;
-                if (loop_signal == LOOP_BREAK) { loop_signal = LOOP_NONE; break; }
-                if (loop_signal == LOOP_CONTINUE) loop_signal = LOOP_NONE;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endfor") != 0)
                     fail(command->line, "invalid for loop terminator");
                 pos = update_start;
@@ -711,7 +687,7 @@ static TokenType execute_block(int nested) {
             take();
             if (condition.number) {
                 TokenType stop = execute_block(1);
-                if (returning || loop_signal != LOOP_NONE) return T_EOF;
+                if (returning) return T_EOF;
                 if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
                     take();
                     if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
@@ -725,7 +701,7 @@ static TokenType execute_block(int nested) {
                     if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
                     take();
                     execute_block(1);
-                    if (returning || loop_signal != LOOP_NONE) return T_EOF;
+                    if (returning) return T_EOF;
                 }
             }
             if (peek()->type != T_IDENT || strcmp(peek()->text, "end") != 0)

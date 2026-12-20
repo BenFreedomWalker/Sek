@@ -136,39 +136,3 @@ print mixed
 print mixed[0]
 let empty = []
 print empty
-
-# Loop control
-let seen = 0
-while seen < 6
-    let seen = seen + 1
-    if seen == 2
-        continue
-    end
-    if seen == 5
-        break
-    end
-    print seen
-endwhile
-print "while control finished"
-
-for (let step = 0; step < 5; step++)
-    if step == 1
-        continue
-    end
-    if step == 3
-        break
-    end
-    print step
-endfor
-print "for control finished"
-
-for (let outer_control = 0; outer_control < 2; outer_control++)
-    let inner_control = 0
-    while inner_control < 4
-        let inner_control = inner_control + 1
-        if inner_control == 2
-            break
-        end
-    endwhile
-    print outer_control
-endfor
