@@ -132,8 +132,6 @@ static Value parse_expression(void);
 static Value parse_primary(void) {
     Token *t = take();
     if (t->type == T_NUMBER) {
-        Variable *v = find_var(t->text);
-        if (v) return v->value;
         char *end = NULL;
         long n = strtol(t->text, &end, 10);
         if (!end || *end) fail(t->line, "invalid integer");
