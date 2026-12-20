@@ -335,16 +335,17 @@ static TokenType execute_block(int nested);
 
 static size_t find_loop_end(size_t start, unsigned line, const char *opening) {
     const char *stack[MAX_TOKENS];
-    size_t depth = 0;
+    size_t depth = 1;
+    stack[0] = opening;
     for (size_t i = start; i < token_count; i++) {
         if (tokens[i].type != T_IDENT) continue;
         if (strcmp(tokens[i].text, "while") == 0 || strcmp(tokens[i].text, "for") == 0) {
             if (depth >= MAX_TOKENS) fail(line, "loop nesting is too deep");
             stack[depth++] = tokens[i].text;
         } else if (strcmp(tokens[i].text, "endwhile") == 0 || strcmp(tokens[i].text, "endfor") == 0) {
-            if (depth == 0) return i;
             const char *expected = strcmp(tokens[i].text, "endwhile") == 0 ? "while" : "for";
-            if (strcmp(stack[depth - 1], expected) != 0) fail(tokens[i].line, "mismatched loop terminator");
+            if (depth == 0 || strcmp(stack[depth - 1], expected) != 0)
+                fail(tokens[i].line, "mismatched loop terminator");
             depth--;
             if (depth == 0) return i;
         }
