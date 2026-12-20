@@ -179,3 +179,21 @@ Run a script by passing its path to the interpreter:
 ```
 
 The current interpreter reads scripts up to 1 MiB. Statements are separated by newlines.
+
+## While loops: while, endwhile
+
+Use `while` to repeat a block as long as its condition is `true`. The condition is checked before every iteration, so the loop body may change variables used by the condition. Close the block with `endwhile`.
+
+```sek
+let count = 0
+while count < 3
+    print count
+    let count = count + 1
+endwhile
+print "Finished"
+```
+
+This prints `0`, `1`, `2`, then `Finished`. The condition must be boolean. A loop may contain conditionals and other loops, and loops may be nested. Every `while` requires one matching `endwhile`.
+
+Make sure the loop can eventually become false. Sektor does not currently provide `break` or `continue`.
+

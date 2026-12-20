@@ -330,6 +330,20 @@ static Value resolve_token(Token *t) {
 
 static TokenType execute_block(int nested);
 
+static size_t find_loop_end(size_t start, unsigned line) {
+    unsigned depth = 0;
+    for (size_t i = start; i < token_count; i++) {
+        if (tokens[i].type != T_IDENT) continue;
+        if (strcmp(tokens[i].text, "while") == 0) depth++;
+        else if (strcmp(tokens[i].text, "endwhile") == 0) {
+            if (depth == 0) return i;
+            depth--;
+        }
+    }
+    fail(line, "missing 'endwhile' for while loop");
+    return token_count - 1;
+}
+
 static TokenType skip_branch(void) {
     unsigned depth = 0;
     while (peek()->type != T_EOF) {
@@ -352,14 +366,40 @@ static TokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
         if (peek()->type == T_NEWLINE) { take(); continue; }
         if (peek()->type == T_IDENT &&
-            (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0)) {
+            (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
+             strcmp(peek()->text, "endwhile") == 0)) {
             if (!nested) fail(peek()->line, "unexpected block terminator");
             return peek()->type;
         }
         Token *command = take();
         if (command->type != T_IDENT) fail(command->line, "expected a statement");
 
-        if (strcmp(command->text, "if") == 0) {
+        if (strcmp(command->text, "while") == 0) {
+            size_t condition_pos = pos;
+            Value initial = parse_expression();
+            if (initial.type != V_BOOL) fail(command->line, "while condition must be boolean");
+            if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after while condition");
+            take();
+            size_t body_start = pos;
+            size_t loop_end = find_loop_end(body_start, command->line);
+
+            for (;;) {
+                pos = condition_pos;
+                Value condition = parse_expression();
+                if (condition.type != V_BOOL) fail(command->line, "while condition must be boolean");
+                if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after while condition");
+                take();
+                if (!condition.number) break;
+
+                pos = body_start;
+                execute_block(1);
+                if (peek()->type != T_IDENT || strcmp(peek()->text, "endwhile") != 0)
+                    fail(command->line, "invalid while loop terminator");
+            }
+            pos = loop_end + 1;
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "expected newline after endwhile");
+        } else if (strcmp(command->text, "if") == 0) {
             Value condition = parse_expression();
             if (condition.type != V_BOOL) fail(command->line, "if condition must be boolean");
             if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after if condition");
@@ -420,7 +460,7 @@ static TokenType execute_block(int nested) {
             fail(command->line, "unknown statement");
         }
     }
-    if (nested) fail(peek()->line, "missing 'end' for if block");
+    if (nested) fail(peek()->line, "missing block terminator");
     return T_EOF;
 }
 

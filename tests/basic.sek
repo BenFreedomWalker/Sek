@@ -56,3 +56,21 @@ if true
         print "nested else"
     end
 end
+
+# While loops and nested loops
+let count = 0
+while count < 3
+    print count
+    let count = count + 1
+endwhile
+print count
+
+let outer = 0
+while outer < 2
+    let inner = 0
+    while inner < 2
+        print f"{outer}:{inner}"
+        let inner = inner + 1
+    endwhile
+    let outer = outer + 1
+endwhile
