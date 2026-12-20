@@ -548,7 +548,9 @@ static TokenType skip_branch(void) {
             else if (strcmp(peek()->text, "end") == 0) {
                 if (depth == 0) return T_EOF;
                 depth--;
-            } else if (strcmp(peek()->text, "else") == 0 && depth == 0) {
+            } else if (depth == 0 &&
+                       (strcmp(peek()->text, "elif") == 0 ||
+                        strcmp(peek()->text, "else") == 0)) {
                 return T_IDENT;
             }
         }
@@ -578,7 +580,7 @@ static TokenType execute_block(int nested) {
         if (returning || loop_signal != LOOP_NONE) return T_EOF;
         if (peek()->type == T_NEWLINE) { take(); continue; }
         if (peek()->type == T_IDENT &&
-            (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
+            (strcmp(peek()->text, "elif") == 0 || strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
              strcmp(peek()->text, "endwhile") == 0 || strcmp(peek()->text, "endfor") == 0 ||
              strcmp(peek()->text, "endfn") == 0)) {
             if (!nested) fail(peek()->line, "unexpected block terminator");
@@ -723,28 +725,44 @@ static TokenType execute_block(int nested) {
                 fail(peek()->line, "expected newline after endfor");
         } else if (strcmp(command->text, "if") == 0) {
             Value condition = parse_expression();
-            if (condition.type != V_BOOL) fail(command->line, "if condition must be boolean");
-            if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after if condition");
-            take();
-            if (condition.number) {
-                TokenType stop = execute_block(1);
-                if (returning) return T_EOF;
-                if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
-                if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
-                    take();
-                    if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
-                    take();
-                    skip_branch();
-                }
-            } else {
-                TokenType stop = skip_branch();
-                if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
-                    take();
-                    if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
-                    take();
-                    execute_block(1);
+            int branch_taken = 0;
+            for (;;) {
+                if (condition.type != V_BOOL) fail(command->line, "if condition must be boolean");
+                if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after if condition");
+                take();
+
+                if (condition.number && !branch_taken) {
+                    branch_taken = 1;
+                    TokenType stop = execute_block(1);
                     if (returning) return T_EOF;
                     if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
+                    if (stop != T_IDENT ||
+                        (strcmp(peek()->text, "elif") != 0 && strcmp(peek()->text, "else") != 0))
+                        break;
+                } else {
+                    TokenType stop = skip_branch();
+                    if (stop != T_IDENT) break;
+                }
+
+                if (strcmp(peek()->text, "elif") == 0) {
+                    take();
+                    condition = parse_expression();
+                    continue;
+                }
+                if (strcmp(peek()->text, "else") == 0) {
+                    take();
+                    if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
+                    take();
+                    if (!branch_taken) {
+                        branch_taken = 1;
+                        execute_block(1);
+                        if (returning) return T_EOF;
+                        if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
+                    } else {
+                        skip_if_end();
+                        break;
+                    }
+                    break;
                 }
             }
             if (peek()->type != T_IDENT || strcmp(peek()->text, "end") != 0)

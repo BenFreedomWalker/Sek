@@ -130,14 +130,16 @@ print logged_in or has_access
 
 Logical operators currently evaluate both operands; they do not short-circuit.
 
-## Conditional blocks: if, else, end
+## Conditional blocks: if, elif, else, end
 
-An `if` statement runs its indented body when its condition evaluates to `true`. An optional `else` body runs when the condition is `false`. Close every conditional block with `end`.
+An `if` statement runs its indented body when its condition evaluates to `true`. Add one or more `elif` branches to test further conditions in order; the first matching branch runs. An optional `else` body runs when none of the conditions are `true`. Close every conditional block with `end`.
 
 ```sek
 let score = 82
 
-if score >= 50
+if score >= 90
+    print "Excellent"
+elif score >= 50
     print "Passed"
 else
     print "Failed"
@@ -168,7 +170,7 @@ else
 end
 ```
 
-Every `if` requires exactly one matching `end`. `else` can appear at most once in a conditional block and must belong to an `if`. An `if` condition that is not boolean is an error.
+Every `if` requires exactly one matching `end`. Any number of `elif` branches may appear before an optional `else`; `else` can appear at most once and must be last. Each `if` and `elif` condition must be boolean. Conditions are checked in order, and later branches are skipped after the first match.
 
 ## Script execution
 

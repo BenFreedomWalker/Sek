@@ -172,3 +172,31 @@ for (let outer_control = 0; outer_control < 2; outer_control++)
     endwhile
     print outer_control
 endfor
+
+# elif chains: first matching branch wins; nested chains remain independent
+let grade = 76
+if grade >= 90
+    print "A"
+elif grade >= 80
+    print "B"
+elif grade >= 70
+    print "C"
+else
+    print "F"
+end
+if false
+    print "unreachable"
+elif true
+    if false
+        print "nested unreachable"
+    elif true
+        print "nested elif"
+    end
+elif true
+    print "later branch must not run"
+end
+if false
+    print "no branch"
+elif false
+    print "no elif"
+end
