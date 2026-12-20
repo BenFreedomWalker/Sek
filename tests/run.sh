@@ -68,9 +68,11 @@ while control finished
 2
 for control finished
 0
-1'
+1
+C
+nested elif'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, functions, arrays, and loop control, and elif condition chains\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, C-style for loops, functions, arrays, loop control, and elif condition chains\n'
