@@ -60,7 +60,7 @@ static void tokenize(const char *src) {
             add_token(T_STRING, value, n, line);
             continue;
         }
-        if (isalpha((unsigned char)*src) || *src == '_') {
+        if (isalpha((unsigned char)*src) || isdigit((unsigned char)*src) || *src == '_') {
             const char *start = src++;
             while (isalnum((unsigned char)*src) || *src == '_') src++;
             add_token(T_IDENT, start, (size_t)(src - start), line);
