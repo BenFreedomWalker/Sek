@@ -21,9 +21,12 @@ true
 true
 true
 true
-true'
+true
+passed
+else branch
+nested else'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, and conditionals\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, and nested blocks\n'
