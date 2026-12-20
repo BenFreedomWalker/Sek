@@ -703,6 +703,7 @@ static TokenType execute_block(int nested) {
             if (condition.number) {
                 TokenType stop = execute_block(1);
                 if (returning) return T_EOF;
+                if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
                 if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
                     take();
                     if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
@@ -717,6 +718,7 @@ static TokenType execute_block(int nested) {
                     take();
                     execute_block(1);
                     if (returning) return T_EOF;
+                    if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
                 }
             }
             if (peek()->type != T_IDENT || strcmp(peek()->text, "end") != 0)
