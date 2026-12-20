@@ -231,7 +231,8 @@ static Value resolve_fstring(Token *t) {
         memcpy(expression, start, n);
         expression[n] = '\0';
 
-        Token saved[MAX_TOKENS];
+        Token *saved = (Token *)malloc(token_count * sizeof(Token));
+        if (!saved) { perror("sektor: malloc"); exit(EXIT_FAILURE); }
         size_t saved_count = token_count, saved_pos = pos;
         memcpy(saved, tokens, token_count * sizeof(Token));
         tokenize(expression);
@@ -244,6 +245,7 @@ static Value resolve_fstring(Token *t) {
         memcpy(tokens, saved, saved_count * sizeof(Token));
         token_count = saved_count;
         pos = saved_pos;
+        free(saved);
         p++;
     }
     return string_value(out);
