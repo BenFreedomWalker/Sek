@@ -629,6 +629,7 @@ static TokenType execute_block(int nested) {
                 execute_block(1);
                 loop_depth--;
                 if (returning) return T_EOF;
+                if (loop_signal != LOOP_NONE) pos = loop_end;
                 if (loop_signal == LOOP_BREAK) { loop_signal = LOOP_NONE; break; }
                 if (loop_signal == LOOP_CONTINUE) loop_signal = LOOP_NONE;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endwhile") != 0)
@@ -693,6 +694,7 @@ static TokenType execute_block(int nested) {
                 execute_block(1);
                 loop_depth--;
                 if (returning) return T_EOF;
+                if (loop_signal != LOOP_NONE) pos = loop_end;
                 if (loop_signal == LOOP_BREAK) { loop_signal = LOOP_NONE; break; }
                 if (loop_signal == LOOP_CONTINUE) loop_signal = LOOP_NONE;
                 if (peek()->type != T_IDENT || strcmp(peek()->text, "endfor") != 0)
