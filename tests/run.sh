@@ -6,9 +6,16 @@ Sample APK
 Hello
 Hello, Sektor!
 Welcome to Sektor.
-Numeric variable: Hello'
+Numeric variable: Hello
+20
+30
+5
+2
+5
+Calculated: 32
+30'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: basic language execution and f-strings\n'
+printf 'PASS: variables, f-strings, and integer arithmetic\n'
