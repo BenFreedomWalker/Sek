@@ -59,7 +59,7 @@ done
 40
 [Sektor, true, 42]
 Sektor
-[]'
+[]\n1\n3\nwhile control finished\n0\n2\nfor control finished\n0\n1'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
