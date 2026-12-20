@@ -549,6 +549,21 @@ static TokenType skip_branch(void) {
     return T_EOF;
 }
 
+static void skip_if_end(void) {
+    unsigned depth = 0;
+    while (peek()->type != T_EOF) {
+        if (peek()->type == T_IDENT) {
+            if (strcmp(peek()->text, "if") == 0) depth++;
+            else if (strcmp(peek()->text, "end") == 0) {
+                if (depth == 0) { take(); return; }
+                depth--;
+            }
+        }
+        take();
+    }
+    fail(peek()->line, "missing 'end' for if block");
+}
+
 static TokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
         if (returning) return T_EOF;
