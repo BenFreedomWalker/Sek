@@ -328,28 +328,77 @@ static Value resolve_token(Token *t) {
     return number_value(0);
 }
 
-static void execute(void) {
-    pos = 0;
+static TokenType execute_block(int nested);
+
+static TokenType skip_branch(void) {
+    unsigned depth = 0;
+    while (peek()->type != T_EOF) {
+        if (peek()->type == T_IDENT) {
+            if (strcmp(peek()->text, "if") == 0) depth++;
+            else if (strcmp(peek()->text, "end") == 0) {
+                if (depth == 0) return T_EOF;
+                depth--;
+            } else if (strcmp(peek()->text, "else") == 0 && depth == 0) {
+                return T_IDENT;
+            }
+        }
+        take();
+    }
+    fail(peek()->line, "missing 'end' for if block");
+    return T_EOF;
+}
+
+static TokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
         if (peek()->type == T_NEWLINE) { take(); continue; }
+        if (peek()->type == T_IDENT &&
+            (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0)) {
+            if (!nested) fail(peek()->line, "unexpected block terminator");
+            return peek()->type;
+        }
         Token *command = take();
         if (command->type != T_IDENT) fail(command->line, "expected a statement");
 
-        if (strcmp(command->text, "print") == 0) {
+        if (strcmp(command->text, "if") == 0) {
+            Value condition = parse_expression();
+            if (condition.type != V_BOOL) fail(command->line, "if condition must be boolean");
+            if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after if condition");
+            take();
+            if (condition.number) {
+                TokenType stop = execute_block(1);
+                if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
+                    take();
+                    if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
+                    take();
+                    skip_branch();
+                }
+            } else {
+                TokenType stop = skip_branch();
+                if (stop == T_IDENT && strcmp(peek()->text, "else") == 0) {
+                    take();
+                    if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after else");
+                    take();
+                    execute_block(1);
+                }
+            }
+            if (peek()->type != T_IDENT || strcmp(peek()->text, "end") != 0)
+                fail(command->line, "missing 'end' for if block");
+            take();
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "expected newline after end");
+        } else if (strcmp(command->text, "print") == 0) {
             Value value;
             if (peek()->type == T_NUMBER &&
-                     (tokens[pos + 1].type == T_NEWLINE || tokens[pos + 1].type == T_EOF)) {
+                (tokens[pos + 1].type == T_NEWLINE || tokens[pos + 1].type == T_EOF)) {
                 Variable *numeric_name = find_var(peek()->text);
-                if (numeric_name) {
-                    value = numeric_name->value;
-                    take();
-                } else {
-                    value = parse_expression();
-                }
+                if (numeric_name) { value = numeric_name->value; take(); }
+                else value = parse_expression();
             } else value = parse_expression();
             char output[MAX_VALUE];
             value_to_text(value, output, sizeof(output));
             puts(output);
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "unexpected token after statement");
         } else if (strcmp(command->text, "let") == 0) {
             Token *name = take();
             if (name->type != T_IDENT && name->type != T_NUMBER)
@@ -357,8 +406,7 @@ static void execute(void) {
             if (strlen(name->text) >= MAX_NAME) fail(name->line, "variable name is too long");
             if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' after variable name");
             take();
-            Value value;
-            value = parse_expression();
+            Value value = parse_expression();
             Variable *v = find_var(name->text);
             if (!v) {
                 if (var_count >= MAX_VARS) fail(name->line, "too many variables");
@@ -366,15 +414,20 @@ static void execute(void) {
                 strcpy(v->name, name->text);
             }
             v->value = value;
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "unexpected token after statement");
         } else {
             fail(command->line, "unknown statement");
         }
-
-        if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
-            fail(peek()->line, "unexpected token after statement");
     }
+    if (nested) fail(peek()->line, "missing 'end' for if block");
+    return T_EOF;
 }
 
+static void execute(void) {
+    pos = 0;
+    execute_block(0);
+}
 static char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "sektor: cannot open '%s'\n", path); exit(EXIT_FAILURE); }
