@@ -160,6 +160,7 @@ static void append_text(char *out, size_t *length, const char *text, unsigned li
 }
 
 static Value parse_expression(void);
+static Value require_number(Value v, unsigned line);
 static Value parse_arithmetic(void);
 static Value resolve_fstring(Token *t);
 static Value call_function(Function *fn, Value *args, size_t arg_count);
