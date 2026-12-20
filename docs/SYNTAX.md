@@ -197,3 +197,28 @@ This prints `0`, `1`, `2`, then `Finished`. The condition must be boolean. A loo
 
 Make sure the loop can eventually become false. Sektor does not currently provide `break` or `continue`.
 
+## For loops: for, endfor
+
+A `for` loop uses a C-style header with three parts separated by semicolons:
+
+1. Initialization: declare a numeric loop variable with `let`.
+2. Condition: a boolean expression checked before each iteration.
+3. Update: change a numeric variable after each iteration.
+
+Put the header in parentheses and close the body with `endfor`.
+
+```sek
+for (let i = 0; i < 5; i++)
+    print i
+endfor
+```
+
+This prints `0` through `4`. The update can use `++`, `--`, or an assignment:
+
+```sek
+for (let i = 10; i > 0; i = i - 2)
+    print i
+endfor
+```
+
+The initializer must declare a numeric variable. The condition must evaluate to a boolean. The update must target an existing numeric variable and produce a number when using assignment. The body can contain conditionals, while loops, and nested for loops. Each `for` requires one matching `endfor`.

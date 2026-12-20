@@ -74,3 +74,22 @@ while outer < 2
     endwhile
     let outer = outer + 1
 endwhile
+
+# C-style for loops
+for (let i = 0; i < 5; i++)
+    print i
+endfor
+print "for finished"
+
+for (let down = 6; down > 0; down = down - 2)
+    print down
+endfor
+
+# Nested for and while loops
+for (let outer_for = 0; outer_for < 2; outer_for++)
+    let inner_for = 0
+    while inner_for < 2
+        print f"{outer_for}:{inner_for}"
+        let inner_for = inner_for + 1
+    endwhile
+endfor

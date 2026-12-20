@@ -11,7 +11,7 @@
 
 typedef enum {
     T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
-    T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE,
+    T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_SEMI, T_INC, T_DEC,
     T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN
 } TokenType;
 
@@ -50,6 +50,8 @@ static void tokenize(const char *src) {
         if (*src == '\n') { add_token(T_NEWLINE, "", 0, line++); src++; continue; }
         if (*src == '#') { while (*src && *src != '\n') src++; continue; }
         TokenType op = T_EOF;
+        if (src[0] == '+' && src[1] == '+') { add_token(T_INC, src, 2, line); src += 2; continue; }
+        if (src[0] == '-' && src[1] == '-') { add_token(T_DEC, src, 2, line); src += 2; continue; }
         if (src[0] == '=' && src[1] == '=') { add_token(T_EQEQ, src, 2, line); src += 2; continue; }
         if (src[0] == '!' && src[1] == '=') { add_token(T_NE, src, 2, line); src += 2; continue; }
         if (src[0] == '<' && src[1] == '=') { add_token(T_LE, src, 2, line); src += 2; continue; }
@@ -65,6 +67,7 @@ static void tokenize(const char *src) {
             case '%': op = T_PERCENT; break;
             case '(': op = T_LPAREN; break;
             case ')': op = T_RPAREN; break;
+            case ';': op = T_SEMI; break;
             default: break;
         }
         if (op != T_EOF) { add_token(op, src, 1, line); src++; continue; }
@@ -330,17 +333,23 @@ static Value resolve_token(Token *t) {
 
 static TokenType execute_block(int nested);
 
-static size_t find_loop_end(size_t start, unsigned line) {
-    unsigned depth = 0;
+static size_t find_loop_end(size_t start, unsigned line, const char *opening) {
+    const char *stack[MAX_TOKENS];
+    size_t depth = 0;
     for (size_t i = start; i < token_count; i++) {
         if (tokens[i].type != T_IDENT) continue;
-        if (strcmp(tokens[i].text, "while") == 0) depth++;
-        else if (strcmp(tokens[i].text, "endwhile") == 0) {
+        if (strcmp(tokens[i].text, "while") == 0 || strcmp(tokens[i].text, "for") == 0) {
+            if (depth >= MAX_TOKENS) fail(line, "loop nesting is too deep");
+            stack[depth++] = tokens[i].text;
+        } else if (strcmp(tokens[i].text, "endwhile") == 0 || strcmp(tokens[i].text, "endfor") == 0) {
             if (depth == 0) return i;
+            const char *expected = strcmp(tokens[i].text, "endwhile") == 0 ? "while" : "for";
+            if (strcmp(stack[depth - 1], expected) != 0) fail(tokens[i].line, "mismatched loop terminator");
             depth--;
+            if (depth == 0) return i;
         }
     }
-    fail(line, "missing 'endwhile' for while loop");
+    fail(line, opening[0] == 'f' ? "missing 'endfor' for for loop" : "missing 'endwhile' for while loop");
     return token_count - 1;
 }
 
@@ -367,7 +376,7 @@ static TokenType execute_block(int nested) {
         if (peek()->type == T_NEWLINE) { take(); continue; }
         if (peek()->type == T_IDENT &&
             (strcmp(peek()->text, "else") == 0 || strcmp(peek()->text, "end") == 0 ||
-             strcmp(peek()->text, "endwhile") == 0)) {
+             strcmp(peek()->text, "endwhile") == 0 || strcmp(peek()->text, "endfor") == 0)) {
             if (!nested) fail(peek()->line, "unexpected block terminator");
             return peek()->type;
         }
@@ -381,7 +390,7 @@ static TokenType execute_block(int nested) {
             if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after while condition");
             take();
             size_t body_start = pos;
-            size_t loop_end = find_loop_end(body_start, command->line);
+            size_t loop_end = find_loop_end(body_start, command->line, "while");
 
             for (;;) {
                 pos = condition_pos;
@@ -399,6 +408,83 @@ static TokenType execute_block(int nested) {
             pos = loop_end + 1;
             if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
                 fail(peek()->line, "expected newline after endwhile");
+        } else if (strcmp(command->text, "for") == 0) {
+            if (peek()->type != T_LPAREN) fail(peek()->line, "expected '(' after for");
+            take();
+            if (peek()->type != T_IDENT || strcmp(peek()->text, "let") != 0)
+                fail(peek()->line, "for initializer must start with 'let'");
+            take();
+            Token *name = take();
+            if (name->type != T_IDENT) fail(name->line, "for initializer expects a variable name");
+            if (strlen(name->text) >= MAX_NAME) fail(name->line, "variable name is too long");
+            if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=' in for initializer");
+            take();
+            Value initial = require_number(parse_expression(), name->line);
+            Variable *variable = find_var(name->text);
+            if (!variable) {
+                if (var_count >= MAX_VARS) fail(name->line, "too many variables");
+                variable = &vars[var_count++];
+                strcpy(variable->name, name->text);
+            }
+            variable->value = initial;
+            if (peek()->type != T_SEMI) fail(peek()->line, "expected ';' after for initializer");
+            take();
+
+            size_t condition_pos = pos;
+            Value first_condition = parse_expression();
+            if (first_condition.type != V_BOOL) fail(command->line, "for condition must be boolean");
+            if (peek()->type != T_SEMI) fail(peek()->line, "expected ';' after for condition");
+            take();
+            size_t update_start = pos;
+            if (peek()->type != T_IDENT) fail(peek()->line, "for update expects a variable name");
+            Token *update_name = take();
+            if (peek()->type == T_INC || peek()->type == T_DEC) {
+                take();
+            } else {
+                if (peek()->type != T_EQUAL) fail(peek()->line, "expected '=', '++', or '--' in for update");
+                take();
+                if (peek()->type == T_RPAREN) fail(peek()->line, "expected expression in for update");
+                (void)require_number(parse_expression(), update_name->line);
+            }
+            if (peek()->type != T_RPAREN) fail(peek()->line, "expected ')' after for header");
+            take();
+            if (peek()->type != T_NEWLINE) fail(peek()->line, "expected newline after for header");
+            take();
+            size_t body_start = pos;
+            size_t loop_end = find_loop_end(body_start, command->line, "for");
+
+            for (;;) {
+                pos = condition_pos;
+                Value condition = parse_expression();
+                if (condition.type != V_BOOL) fail(command->line, "for condition must be boolean");
+                if (peek()->type != T_SEMI) fail(peek()->line, "invalid for condition");
+                if (!condition.number) break;
+                pos = body_start;
+                execute_block(1);
+                if (peek()->type != T_IDENT || strcmp(peek()->text, "endfor") != 0)
+                    fail(command->line, "invalid for loop terminator");
+                pos = update_start;
+                Token *target = take();
+                variable = find_var(target->text);
+                if (!variable) fail(target->line, "undefined variable in for update");
+                if (peek()->type == T_INC || peek()->type == T_DEC) {
+                    TokenType op = take()->type;
+                    if (variable->value.type != V_NUMBER) fail(target->line, "for update requires a number");
+                    if (op == T_INC) {
+                        if (variable->value.number == LONG_MAX) fail(target->line, "integer overflow");
+                        variable->value.number++;
+                    } else {
+                        if (variable->value.number == LONG_MIN) fail(target->line, "integer overflow");
+                        variable->value.number--;
+                    }
+                } else {
+                    take();
+                    variable->value = require_number(parse_expression(), target->line);
+                }
+            }
+            pos = loop_end + 1;
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "expected newline after endfor");
         } else if (strcmp(command->text, "if") == 0) {
             Value condition = parse_expression();
             if (condition.type != V_BOOL) fail(command->line, "if condition must be boolean");

@@ -32,9 +32,22 @@ nested else
 0:0
 0:1
 1:0
+1:1
+0
+1
+2
+3
+4
+for finished
+6
+4
+2
+0:0
+0:1
+1:0
 1:1'
 if [ "$actual" != "$expected" ]; then
     printf 'FAIL\nExpected:\n%s\nGot:\n%s\n' "$expected" "$actual" >&2
     exit 1
 fi
-printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, and while loops\n'
+printf 'PASS: variables, expressions, comparisons, booleans, conditionals, nested blocks, while loops, and C-style for loops\n'
