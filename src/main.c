@@ -240,7 +240,12 @@ static Value resolve_fstring(Token *t) {
         Value v;
         if (peek()->type == T_NUMBER && tokens[1].type == T_EOF) {
             Variable *numeric_name = find_var(peek()->text);
-            v = numeric_name ? numeric_name->value : parse_expression();
+            if (numeric_name) {
+                v = numeric_name->value;
+                take();
+            } else {
+                v = parse_expression();
+            }
         } else {
             v = parse_expression();
         }
@@ -283,7 +288,12 @@ static void execute(void) {
             else if (peek()->type == T_NUMBER &&
                      (tokens[pos + 1].type == T_NEWLINE || tokens[pos + 1].type == T_EOF)) {
                 Variable *numeric_name = find_var(peek()->text);
-                value = numeric_name ? numeric_name->value : parse_expression();
+                if (numeric_name) {
+                    value = numeric_name->value;
+                    take();
+                } else {
+                    value = parse_expression();
+                }
             } else value = parse_expression();
             char output[MAX_VALUE];
             value_to_text(value, output, sizeof(output));
