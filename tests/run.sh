@@ -1,11 +1,11 @@
 #!/bin/sh
 set -eu
-actual="$(./build/sektor tests/basic.sek | tr -d '\r')"
+actual="$(./build/sek tests/basic.sek | tr -d '\r')"
 expected='Building:
 Sample APK
 Hello
-Hello, Sektor!
-Welcome to Sektor.
+Hello, Sek!
+Welcome to Sek.
 Numeric variable: Hello
 20
 30
@@ -48,7 +48,7 @@ for finished
 1:1
 9
 15
-Hello, Sektor!
+Hello, Sek!
 done
 120
 9
@@ -57,8 +57,8 @@ done
 10
 30
 40
-[Sektor, true, 42]
-Sektor
+[Sek, true, 42]
+Sek
 []
 1
 3

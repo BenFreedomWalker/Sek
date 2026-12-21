@@ -2,7 +2,7 @@ CC ?= cc
 CFLAGS ?= -std=c99 -O2 -Wall -Wextra -Wpedantic
 CPPFLAGS ?= -Isrc
 
-TARGET := build/sektor
+TARGET := build/sek
 SOURCES := src/main.c
 
 .PHONY: all clean test

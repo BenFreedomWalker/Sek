@@ -1,6 +1,6 @@
-# Sektor syntax tutorial
+# Sek syntax tutorial
 
-This document describes the language syntax currently implemented by the Sektor interpreter.
+This document describes the language syntax currently implemented by the Sek interpreter.
 
 ## Comments
 
@@ -54,7 +54,7 @@ A string literal cannot contain a physical newline.
 Prefix a string with `f`. Put an expression inside braces to insert its value.
 
 ```sek
-let app = "Sektor"
+let app = "Sek"
 let version = 2
 print f"Building {app}, version {version}"
 print f"Next version: {version + 1}"
@@ -246,7 +246,7 @@ fn greet(person)
     return "finished"
 endfn
 
-let status = greet("Sektor")
+let status = greet("Sek")
 print status
 ```
 
@@ -288,7 +288,7 @@ Create an array with square brackets and comma-separated values. Arrays can cont
 ```sek
 let numbers = [10, 20, 30]
 let empty = []
-let mixed = ["Sektor", true, 42]
+let mixed = ["Sek", true, 42]
 ```
 
 Read an element with a zero-based index in square brackets. The index must be a number within the array's current bounds.

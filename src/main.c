@@ -377,7 +377,7 @@ static Value resolve_fstring(Token *t) {
         expression[n] = '\0';
 
         Token *saved = (Token *)malloc(token_count * sizeof(Token));
-        if (!saved) { perror("sektor: malloc"); exit(EXIT_FAILURE); }
+        if (!saved) { perror("sek: malloc"); exit(EXIT_FAILURE); }
         size_t saved_count = token_count, saved_pos = pos;
         memcpy(saved, tokens, token_count * sizeof(Token));
         tokenize(expression);
@@ -477,7 +477,7 @@ static Value call_function(Function *fn, Value *args, size_t arg_count) {
     if (call_depth >= MAX_CALL_DEPTH) fail(fn->line, "maximum function call depth exceeded");
     if (fn->param_count > MAX_PARAMS) fail(fn->line, "invalid function parameter count");
     Variable *saved_vars = malloc(sizeof(vars));
-    if (!saved_vars) { perror("sektor: malloc"); exit(EXIT_FAILURE); }
+    if (!saved_vars) { perror("sek: malloc"); exit(EXIT_FAILURE); }
     memcpy(saved_vars, vars, sizeof(vars));
     size_t saved_count = var_count;
     size_t saved_pos = pos;
@@ -831,18 +831,18 @@ static void execute(void) {
 }
 static char *read_file(const char *path) {
     FILE *f = fopen(path, "rb");
-    if (!f) { fprintf(stderr, "sektor: cannot open '%s'\n", path); exit(EXIT_FAILURE); }
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); perror("sektor: fseek"); exit(EXIT_FAILURE); }
+    if (!f) { fprintf(stderr, "sek: cannot open '%s'\n", path); exit(EXIT_FAILURE); }
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); perror("sek: fseek"); exit(EXIT_FAILURE); }
     long size = ftell(f);
     if (size < 0 || size > 1024 * 1024) {
-        fclose(f); fprintf(stderr, "sektor: script exceeds 1 MiB\n"); exit(EXIT_FAILURE);
+        fclose(f); fprintf(stderr, "sek: script exceeds 1 MiB\n"); exit(EXIT_FAILURE);
     }
     rewind(f);
     char *data = (char *)malloc((size_t)size + 1);
-    if (!data) { fclose(f); perror("sektor: malloc"); exit(EXIT_FAILURE); }
+    if (!data) { fclose(f); perror("sek: malloc"); exit(EXIT_FAILURE); }
     size_t got = fread(data, 1, (size_t)size, f);
     if (got != (size_t)size) {
-        free(data); fclose(f); fprintf(stderr, "sektor: cannot read script\n"); exit(EXIT_FAILURE);
+        free(data); fclose(f); fprintf(stderr, "sek: cannot read script\n"); exit(EXIT_FAILURE);
     }
     data[got] = '\0';
     fclose(f);
@@ -851,7 +851,7 @@ static char *read_file(const char *path) {
 
 int main(int argc, char **argv) {
     if (argc != 2) {
-        fprintf(stderr, "Usage: sektor <script.sek>\n");
+        fprintf(stderr, "Usage: sek <script.sek>\n");
         return EXIT_FAILURE;
     }
     source_name = argv[1];
