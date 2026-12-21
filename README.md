@@ -1,1 +1,1 @@
-# Sektor
+# Sek
