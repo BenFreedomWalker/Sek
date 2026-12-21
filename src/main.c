@@ -4,6 +4,17 @@
 #include <ctype.h>
 #include <limits.h>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <fcntl.h>
+#include <errno.h>
+#endif
+
 #define MAX_TOKENS 4096
 #define MAX_VARS 256
 #define MAX_NAME 64
@@ -13,9 +24,9 @@ typedef enum {
     T_EOF, T_NEWLINE, T_IDENT, T_NUMBER, T_STRING, T_FSTRING,
     T_EQUAL, T_EQEQ, T_NE, T_LT, T_LE, T_GT, T_GE, T_SEMI, T_COMMA, T_INC, T_DEC,
     T_PLUS, T_MINUS, T_STAR, T_SLASH, T_PERCENT, T_LPAREN, T_RPAREN, T_LBRACKET, T_RBRACKET
-} TokenType;
+} SekTokenType;
 
-typedef struct { TokenType type; char text[MAX_VALUE]; unsigned line; } Token;
+typedef struct { SekTokenType type; char text[MAX_VALUE]; unsigned line; } Token;
 typedef enum { V_NUMBER, V_STRING, V_BOOL, V_ARRAY } ValueType;
 typedef struct { ValueType type; long number; char string[MAX_VALUE]; } Value;
 typedef struct { char name[MAX_NAME]; Value value; } Variable;
@@ -55,7 +66,7 @@ static void fail(unsigned line, const char *message) {
     exit(EXIT_FAILURE);
 }
 
-static void add_token(TokenType type, const char *text, size_t length, unsigned line) {
+static void add_token(SekTokenType type, const char *text, size_t length, unsigned line) {
     if (token_count >= MAX_TOKENS) fail(line, "too many tokens in script");
     if (length >= MAX_VALUE) fail(line, "token is too long");
     Token *t = &tokens[token_count++];
@@ -72,7 +83,7 @@ static void tokenize(const char *src) {
         if (*src == ' ' || *src == '\t' || *src == '\r') { src++; continue; }
         if (*src == '\n') { add_token(T_NEWLINE, "", 0, line++); src++; continue; }
         if (*src == '#') { while (*src && *src != '\n') src++; continue; }
-        TokenType op = T_EOF;
+        SekTokenType op = T_EOF;
         if (src[0] == '+' && src[1] == '+') { add_token(T_INC, src, 2, line); src += 2; continue; }
         if (src[0] == '-' && src[1] == '-') { add_token(T_DEC, src, 2, line); src += 2; continue; }
         if (src[0] == '=' && src[1] == '=') { add_token(T_EQEQ, src, 2, line); src += 2; continue; }
@@ -98,7 +109,7 @@ static void tokenize(const char *src) {
         }
         if (op != T_EOF) { add_token(op, src, 1, line); src++; continue; }
         if (*src == '"' || (*src == 'f' && src[1] == '"')) {
-            TokenType type = *src == 'f' ? T_FSTRING : T_STRING;
+            SekTokenType type = *src == 'f' ? T_FSTRING : T_STRING;
             if (type == T_FSTRING) src++;
             char value[MAX_VALUE]; size_t n = 0; src++;
             while (*src && *src != '"') {
@@ -308,7 +319,7 @@ static Value parse_arithmetic(void) {
 
 static Value parse_comparison(void) {
     Value left = parse_arithmetic();
-    TokenType op = peek()->type;
+    SekTokenType op = peek()->type;
     if (op != T_EQEQ && op != T_NE && op != T_LT && op != T_LE && op != T_GT && op != T_GE)
         return left;
     Token *token = take();
@@ -420,7 +431,131 @@ static Value resolve_token(Token *t) {
     return number_value(0);
 }
 
-static TokenType execute_block(int nested);
+/*
+ * Execute a system command.
+ * Returns the child's exit status, or -1 if process creation/waiting fails.
+ * When show_output is zero, stdout and stderr are redirected to the null device.
+ */
+static int sek_exec(const char *command, int show_output) {
+    if (!command || !*command) return -1;
+
+#ifdef _WIN32
+    SECURITY_ATTRIBUTES sa;
+    HANDLE read_pipe = NULL, write_pipe = NULL, null_handle = NULL;
+    STARTUPINFOA si;
+    PROCESS_INFORMATION pi;
+    char *cmdline;
+    const char *shell;
+    size_t length;
+    DWORD exit_code = 1;
+    BOOL created;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.nLength = sizeof(sa);
+    sa.bInheritHandle = TRUE;
+
+    if (show_output) {
+        if (!CreatePipe(&read_pipe, &write_pipe, &sa, 0))
+            return -1;
+        if (!SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0)) {
+            CloseHandle(read_pipe);
+            CloseHandle(write_pipe);
+            return -1;
+        }
+    } else {
+        null_handle = CreateFileA(
+            "NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            &sa, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL
+        );
+        if (null_handle == INVALID_HANDLE_VALUE)
+            return -1;
+    }
+
+    shell = getenv("COMSPEC");
+    if (!shell || !*shell) shell = "cmd.exe";
+
+    length = strlen(shell) + strlen(command) + 16;
+    cmdline = (char *)malloc(length);
+    if (!cmdline) {
+        if (read_pipe) CloseHandle(read_pipe);
+        if (write_pipe) CloseHandle(write_pipe);
+        if (null_handle) CloseHandle(null_handle);
+        return -1;
+    }
+
+    snprintf(cmdline, length, "\"%s\" /D /S /C \"%s\"", shell, command);
+
+    memset(&si, 0, sizeof(si));
+    memset(&pi, 0, sizeof(pi));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    si.hStdOutput = show_output ? write_pipe : null_handle;
+    si.hStdError = show_output ? write_pipe : null_handle;
+
+    created = CreateProcessA(
+        NULL, cmdline, NULL, NULL, TRUE, CREATE_NO_WINDOW,
+        NULL, NULL, &si, &pi
+    );
+    free(cmdline);
+
+    if (write_pipe) CloseHandle(write_pipe);
+    if (null_handle) CloseHandle(null_handle);
+
+    if (!created) {
+        if (read_pipe) CloseHandle(read_pipe);
+        return -1;
+    }
+
+    if (show_output) {
+        char buffer[4096];
+        DWORD bytes_read;
+        while (ReadFile(read_pipe, buffer, sizeof(buffer), &bytes_read, NULL)
+               && bytes_read != 0) {
+            if (fwrite(buffer, 1, (size_t)bytes_read, stdout) != bytes_read)
+                break;
+            fflush(stdout);
+        }
+        CloseHandle(read_pipe);
+    }
+
+    if (WaitForSingleObject(pi.hProcess, INFINITE) == WAIT_OBJECT_0)
+        GetExitCodeProcess(pi.hProcess, &exit_code);
+
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)exit_code;
+#else
+    pid_t pid = fork();
+    int status;
+
+    if (pid < 0) return -1;
+
+    if (pid == 0) {
+        if (!show_output) {
+            int devnull = open("/dev/null", O_WRONLY);
+            if (devnull >= 0) {
+                (void)dup2(devnull, STDOUT_FILENO);
+                (void)dup2(devnull, STDERR_FILENO);
+                close(devnull);
+            }
+        }
+
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+
+    while (waitpid(pid, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return -1;
+#endif
+}
+
+static SekTokenType execute_block(int nested);
 
 static Function *find_function(const char *name) {
     for (size_t i = 0; i < function_count; i++)
@@ -540,7 +675,7 @@ static size_t find_loop_end(size_t start, unsigned line, const char *opening) {
     return token_count - 1;
 }
 
-static TokenType skip_branch(void) {
+static SekTokenType skip_branch(void) {
     unsigned depth = 0;
     while (peek()->type != T_EOF) {
         if (peek()->type == T_IDENT) {
@@ -575,7 +710,7 @@ static void skip_if_end(void) {
     fail(peek()->line, "missing 'end' for if block");
 }
 
-static TokenType execute_block(int nested) {
+static SekTokenType execute_block(int nested) {
     while (peek()->type != T_EOF) {
         if (returning || loop_signal != LOOP_NONE) return T_EOF;
         if (peek()->type == T_NEWLINE) { take(); continue; }
@@ -706,7 +841,7 @@ static TokenType execute_block(int nested) {
                 variable = find_var(target->text);
                 if (!variable) fail(target->line, "undefined variable in for update");
                 if (peek()->type == T_INC || peek()->type == T_DEC) {
-                    TokenType op = take()->type;
+                    SekTokenType op = take()->type;
                     if (variable->value.type != V_NUMBER) fail(target->line, "for update requires a number");
                     if (op == T_INC) {
                         if (variable->value.number == LONG_MAX) fail(target->line, "integer overflow");
@@ -733,14 +868,14 @@ static TokenType execute_block(int nested) {
 
                 if (condition.number && !branch_taken) {
                     branch_taken = 1;
-                    TokenType stop = execute_block(1);
+                    SekTokenType stop = execute_block(1);
                     if (returning) return T_EOF;
                     if (loop_signal != LOOP_NONE) { skip_if_end(); return T_EOF; }
                     if (stop != T_IDENT ||
                         (strcmp(peek()->text, "elif") != 0 && strcmp(peek()->text, "else") != 0))
                         break;
                 } else {
-                    TokenType stop = skip_branch();
+                    SekTokenType stop = skip_branch();
                     if (stop != T_IDENT) break;
                 }
 
@@ -770,6 +905,29 @@ static TokenType execute_block(int nested) {
             take();
             if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
                 fail(peek()->line, "expected newline after end");
+        } else if (strcmp(command->text, "exec") == 0) {
+            int show_output = 0;
+
+            if (peek()->type == T_MINUS) {
+                take();
+                if (peek()->type != T_IDENT || strcmp(peek()->text, "o") != 0)
+                    fail(peek()->line, "expected '-o' after exec");
+                take();
+                show_output = 1;
+            }
+
+            if (peek()->type != T_STRING && peek()->type != T_FSTRING &&
+                peek()->type != T_IDENT)
+                fail(peek()->line, "exec expects a quoted command or string variable");
+
+            Value command_value = resolve_token(take());
+            if (command_value.type != V_STRING)
+                fail(command->line, "exec command must be a string");
+
+            if (peek()->type != T_NEWLINE && peek()->type != T_EOF)
+                fail(peek()->line, "unexpected token after exec command");
+
+            (void)sek_exec(command_value.string, show_output);
         } else if (strcmp(command->text, "print") == 0) {
             Value value;
             if (peek()->type == T_NUMBER &&
